@@ -1,6 +1,7 @@
 {
   "name": "@vantreeseba/graphql-zod",
   "version": "0.1.0",
+  "description": "Builds Zod schemas from GraphQL operations, at run time or as a graphql-codegen plugin.",
   "type": "module",
   "exports": {
     ".": {
@@ -8,11 +9,12 @@
       "types": "./dist/index.d.ts"
     }
   },
-  "files": [
-    "dist"
-  ],
+  "files": ["dist", "llms.txt", "_agents/docs"],
   "scripts": {
     "build": "tsc",
+    "llms": "agent-docs llms",
+    "docs:check": "agent-docs check",
+    "prepack": "npm run build && agent-docs llms",
     "test": "vitest run",
     "test:watch": "vitest",
     "format": "biome format --write .",
@@ -25,6 +27,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
+    "@cubicecho/agent-docs": "^0.2.1",
     "@graphql-codegen/core": "^6.0.0",
     "@types/node": "^25.6.0",
     "graphql": "^16.14.0",

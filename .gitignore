@@ -1,3 +1,5 @@
 node_modules/
 dist/
 test/fixtures/__generated__/
+/llms.txt
+/_agents/docs/exports/
