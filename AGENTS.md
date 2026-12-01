@@ -48,7 +48,7 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 | `packages/graphql-zod-codegen/test/` | integration test through `@graphql-codegen/core`, and its fixtures |
 | `packages/*/vitest.config.ts` | dedupes and inlines `graphql` so it loads once; the plugin's aliases the runtime to its source |
 | `packages/*/_agents/docs/` | pages for agents using that package; they ship with it |
-| `.github/workflows/`, `.releaserc.json` | CI, and releases from `main` |
+| `.github/workflows/`, `release.config.mjs` | CI, and releases from `main` |
 
 ## Key conventions
 
@@ -65,7 +65,7 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 
 `release.yml` runs semantic-release at the root after Test passes on `main`. One repo-wide version, from the `v*` tags: any release bumps and publishes both packages, sets the plugin's peer on the runtime to that version or later, and commits `CHANGELOG.md`, the lockfile and the package versions.
 
-- Commit types decide it: `feat` is a minor, `fix` and `perf` a patch, a `BREAKING CHANGE:` footer a major. The rest release nothing.
+- Commit types decide it: `feat` is a minor, `fix` and `perf` a patch. A breaking change (`feat!:`, or a `BREAKING CHANGE:` footer) is a minor before 1.0.0 and a major after; 1.0.0 itself is published and tagged by hand. The rest release nothing.
 - npm authenticates by OIDC trusted publishing. Each package needs an entry on npm that names `release.yml`; there is no token.
 - The job is skipped until the repository variable `RELEASES_ENABLED` is `true`, and semantic-release stops before changing anything without a `v*` tag and both packages on npm. The first version is published and tagged by hand.
 
