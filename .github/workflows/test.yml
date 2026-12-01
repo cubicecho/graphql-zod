@@ -24,31 +24,45 @@ jobs:
 
       - run: npm ci
 
-      # Before the build: Biome does not ignore dist/.
-      - name: Lint
-        run: npm run lint
+      - name: Lint and format check
+        run: npm run check
 
-      # The integration test writes into this gitignored folder and does not make it.
-      - name: Test
-        run: |
-          mkdir -p test/fixtures/__generated__
-          npm test
-
+      # Before the type check: the codegen package reads the runtime's types from its dist/.
       - name: Build
         run: npm run build
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Type check tests
+        run: npm run typecheck:tests
+
+      - name: Test
+        run: npm test
 
       # llms.txt is generated at pack time and not committed. Writing it here fails on a
       # bad page or export, and gives the check an index whose links it follows.
       - name: Generate llms.txt
-        run: npx agent-docs llms
+        run: |
+          for pkg in packages/*/; do
+            (cd "$pkg" && npx agent-docs llms)
+          done
+
+      # The last check is the repo-level rules.
+      - name: Agent docs
+        run: |
+          for pkg in packages/*/; do
+            (cd "$pkg" && npx agent-docs check)
+          done
+          npx agent-docs check
 
       - name: Package contents
         run: |
-          npm pack --dry-run --ignore-scripts 2>&1 | tee pack.log
-          grep -q ' dist/index.js$' pack.log
-          grep -q ' llms.txt$' pack.log
-          grep -q '_agents/docs/01-install.md' pack.log
-          grep -q '_agents/docs/common-mistakes.md' pack.log
-
-      - name: Agent docs
-        run: npx agent-docs check
+          for pkg in packages/*/; do
+            npm pack --dry-run --ignore-scripts -w "$pkg" 2>&1 | tee pack.log
+            grep -q ' dist/index.js$' pack.log
+            grep -q ' llms.txt$' pack.log
+            grep -q ' LICENSE$' pack.log
+            grep -q '_agents/docs/01-install.md' pack.log
+            grep -q '_agents/docs/common-mistakes.md' pack.log
+          done
