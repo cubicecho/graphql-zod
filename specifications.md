@@ -85,8 +85,8 @@ User-supplied `options.scalars` entries are merged over this map (user wins on c
 ## Nullability & Arrays
 
 - GraphQL nullable types → `.nullish()` applied to the Zod type.
-- GraphQL list types → `.array()` applied to the Zod type.
-- Non-null (`!`) types → no `.nullish()` wrapper; required `z.string()` fields also get `.min(1, { message })`.
+- GraphQL list types → `.array()` applied to the Zod type, once per list in the type. Each list, and its items, are nullable on their own: `[String!]` is `.array().nullish()` around `z.string()`, and `[String]!` is `.array()` around `z.string().nullish()`.
+- Non-null (`!`) types → no `.nullish()` wrapper; required `z.string()` fields also get `.min(1, { message })`. In a list that is the non-null items; codegen leaves out the items of an optional list in an input object.
 - The `id` field name is always treated as non-min-length regardless of nullability (mirrors reference behavior).
 
 ---
@@ -125,12 +125,14 @@ The plugin receives the `GraphQLSchema` and all parsed `DocumentFile` objects fr
 import { z } from 'zod';
 import { numericString } from '@vantreeseba/graphql-zod';
 
+const CreateUserInputObjectSchema = z.object({ name: z.string().min(1, { message: 'Name is required' }) });
+
 export const GetUserQueryVariablesSchema = z.object({ id: z.string() });
 export const GetUserQueryResultSchema = z.object({
   user: z.object({ id: z.string(), name: z.string() }).nullish(),
 });
 
-export const CreateUserMutationVariablesSchema = z.object({ input: z.any() }); // TODO: nested input
+export const CreateUserMutationVariablesSchema = z.object({ input: CreateUserInputObjectSchema });
 export const CreateUserMutationResultSchema = z.object({
   createUser: z.object({ id: z.string(), name: z.string() }),
 });
@@ -138,13 +140,16 @@ export const CreateUserMutationResultSchema = z.object({
 
 **Naming convention:** `{OperationName}{OperationType}VariablesSchema` and `{OperationName}{OperationType}ResultSchema`.
 
+Each input object type is written once, as `{TypeName}ObjectSchema`, and not exported. Input types that contain themselves use `z.lazy`.
+
+Result schemas are keyed by response key and expand fragments. Fields that `@include`, `@skip` or `@defer` can leave out are optional.
+
 Anonymous operations are skipped with no output.
 
 ---
 
 ## Non-goals (for now — see TODO.md)
 
-- Recursive nested input type resolution.
 - Enum-aware `z.enum([...])` generation.
 - Result / response type schema generation in runtime mode.
 - Watch mode for codegen.

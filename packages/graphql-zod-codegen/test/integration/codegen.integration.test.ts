@@ -183,16 +183,18 @@ describe('CreateUser mutation', () => {
   });
 
   it('variables: input type is resolved to a z.object() with its fields', () => {
-    const block = extractBlock(generatedContent, 'CreateUserMutationVariablesSchema');
-    expect(block).toContain('input: z.object(');
+    const variables = extractBlock(generatedContent, 'CreateUserMutationVariablesSchema');
+    expect(variables).toContain('input: CreateUserInputObjectSchema');
+    const block = extractBlock(generatedContent, 'CreateUserInputObjectSchema');
     expect(block).toContain('name:');
     expect(block).toContain('email:');
     expect(block).toContain('age:');
   });
 
   it('variables: nested AddressInput inside CreateUserInput is resolved to a z.object()', () => {
-    const block = extractBlock(generatedContent, 'CreateUserMutationVariablesSchema');
-    expect(block).toContain('address: z.object(');
+    const input = extractBlock(generatedContent, 'CreateUserInputObjectSchema');
+    expect(input).toContain('address: AddressInputObjectSchema.nullish()');
+    const block = extractBlock(generatedContent, 'AddressInputObjectSchema');
     expect(block).toContain('street:');
     expect(block).toContain('city:');
     expect(block).toContain('country:');
@@ -323,12 +325,12 @@ describe('generated file on disk', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * Extracts the content of a single `export const <name> = ...;` block.
+ * Extracts the content of a single `const <name> = ...;` block, exported or not.
  * Works for both single-line and multi-line object schemas.
  */
 function extractBlock(content: string, name: string): string {
-  const start = content.indexOf(`export const ${name}`);
-  if (start === -1) throw new Error(`Could not find export "${name}" in generated content`);
+  const start = content.indexOf(`const ${name} = `);
+  if (start === -1) throw new Error(`Could not find "${name}" in generated content`);
 
   // Find the matching closing semicolon by counting braces
   let depth = 0;

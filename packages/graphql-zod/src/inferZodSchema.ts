@@ -3,7 +3,7 @@ import type { ZodRawShape, ZodString, ZodTypeAny } from 'zod';
 import { z } from 'zod';
 import { toStartCase } from './helpers.js';
 import { defaultScalarMap } from './scalars.js';
-import { type VariableInfo, resolveTypeInfo } from './typeResolver.js';
+import { type ResolvedTypeInfo, type VariableInfo, resolveTypeInfo } from './typeResolver.js';
 
 type OverrideShape<TVariables> = Partial<{ [K in keyof TVariables]: ZodTypeAny }>;
 
@@ -12,14 +12,14 @@ type InferZodSchemaOptions<TVariables> = {
   overrides?: OverrideShape<TVariables>;
 };
 
-function buildZodType(info: VariableInfo, scalarMap: Record<string, ZodTypeAny>): ZodTypeAny {
+function buildZodType(info: ResolvedTypeInfo, scalarMap: Record<string, ZodTypeAny>): ZodTypeAny {
   let zodType: ZodTypeAny;
 
   if (info.typeName in scalarMap) {
     zodType = scalarMap[info.typeName];
 
     if (
-      !info.nullable &&
+      !info.itemNullable &&
       info.name !== 'id' &&
       (info.typeName === 'String' || info.typeName === 'ID') &&
       zodType instanceof z.ZodString
@@ -33,8 +33,11 @@ function buildZodType(info: VariableInfo, scalarMap: Record<string, ZodTypeAny>)
     zodType = z.any();
   }
 
-  if (info.nullable) zodType = zodType.nullish();
-  if (info.array) zodType = zodType.array();
+  if (info.itemNullable) zodType = zodType.nullish();
+  for (const list of [...info.lists].reverse()) {
+    zodType = zodType.array();
+    if (list.nullable) zodType = zodType.nullish();
+  }
 
   return zodType;
 }
@@ -59,8 +62,7 @@ export function inferZodSchema<TResult = unknown, TVariables = Record<string, un
       array: false,
       typeName: '',
     };
-    resolveTypeInfo(varDef.type, info);
-    shape[info.name] = buildZodType(info, scalarMap);
+    shape[info.name] = buildZodType(resolveTypeInfo(varDef.type, info), scalarMap);
   }
 
   if (options?.overrides) {

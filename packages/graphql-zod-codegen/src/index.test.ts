@@ -1,6 +1,7 @@
 import type { Types } from '@graphql-codegen/plugin-helpers';
 import { buildSchema, parse } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
+import { evaluate } from '../test/evaluate.js';
 import { plugin } from './index.js';
 
 // ---------------------------------------------------------------------------
@@ -42,7 +43,11 @@ const TEST_SCHEMA_SDL = `
     userUpdated(id: ID!): User
   }
 
-  type User {
+  interface Node {
+    id: ID!
+  }
+
+  type User implements Node {
     id: ID!
     name: String!
     email: String!
@@ -53,9 +58,18 @@ const TEST_SCHEMA_SDL = `
     posts: [Post!]!
     address: Address
     role: UserRole!
+    lists: Lists
   }
 
-  type Post {
+  type Lists {
+    nullableItems: [String]!
+    nullableList: [String!]
+    allNullable: [String]
+    grid: [[Int!]!]!
+    posts: [Post!]
+  }
+
+  type Post implements Node {
     id: ID!
     title: String!
     body: String
@@ -92,6 +106,15 @@ const TEST_SCHEMA_SDL = `
   input UpdateUserInput {
     id: ID!
     name: String
+  }
+
+  input ListsInput {
+    requiredItems: [String!]!
+    nullableItems: [String]!
+    nullableList: [String!]
+    allNullable: [String]
+    grid: [[Int!]!]
+    addresses: [AddressInput!]
   }
 `;
 
@@ -376,6 +399,199 @@ describe('plugin — JSONObject scalar', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Result schemas — response keys
+// ---------------------------------------------------------------------------
+function resultSchema(selection: string) {
+  return evaluate(runPlugin(`query Q($id: ID!, $a: Boolean!, $b: Boolean!) { ${selection} }`))
+    .QQueryResultSchema;
+}
+
+describe('plugin — result schemas (aliases)', () => {
+  it('keys a field by its alias', () => {
+    const schema = resultSchema('user(id: $id) { label: name }');
+    expect(schema.parse({ user: { label: 'Ada' } })).toEqual({ user: { label: 'Ada' } });
+    expect(() => schema.parse({ user: { name: 'Ada' } })).toThrow();
+  });
+
+  it('keys a root field by its alias', () => {
+    const schema = resultSchema('me: user(id: $id) { name }');
+    expect(schema.parse({ me: { name: 'Ada' } })).toEqual({ me: { name: 'Ada' } });
+    expect(() => schema.parse({ me: {} })).toThrow();
+  });
+
+  it('keeps two aliases of one field apart', () => {
+    const schema = resultSchema('a: user(id: $id) { name } b: user(id: $id) { email }');
+    const data = { a: { name: 'Ada' }, b: { email: 'ada@example.com' } };
+    expect(schema.parse(data)).toEqual(data);
+  });
+});
+
+describe('plugin — result schemas (@include and @skip)', () => {
+  it('makes the field optional, and still checks it when it is there', () => {
+    const schema = resultSchema(
+      'user(id: $id) { id name @include(if: $a) posts @skip(if: $b) { id } }',
+    );
+    expect(schema.parse({ user: { id: '1' } })).toEqual({ user: { id: '1' } });
+    const full = { user: { id: '1', name: 'Ada', posts: [{ id: '2' }] } };
+    expect(schema.parse(full)).toEqual(full);
+    expect(() => schema.parse({ user: { id: '1', name: null } })).toThrow();
+    expect(() => schema.parse({ user: { id: '1', posts: [{}] } })).toThrow();
+  });
+
+  it('leaves the subfields of a conditional field required', () => {
+    const schema = resultSchema('users @include(if: $a) { id }');
+    expect(schema.parse({})).toEqual({});
+    expect(() => schema.parse({ users: [{}] })).toThrow();
+  });
+});
+
+describe('plugin — result schemas (the same response key twice)', () => {
+  it('merges the selection sets', () => {
+    const schema = resultSchema(
+      'user(id: $id) { name address { city } } user(id: $id) { email address { zip } }',
+    );
+    const data = { user: { name: 'Ada', email: 'a@b.c', address: { city: 'X', zip: null } } };
+    expect(schema.parse(data)).toEqual(data);
+    expect(() => schema.parse({ user: { name: 'Ada', address: { city: 'X' } } })).toThrow();
+    expect(() => schema.parse({ user: { email: 'a@b.c', address: { city: 'X' } } })).toThrow();
+  });
+
+  it('is required when any selection is unconditional', () => {
+    const schema = resultSchema(
+      'users { name @include(if: $a) name id @skip(if: $a) id @skip(if: $b) }',
+    );
+    expect(schema.parse({ users: [{ name: 'Ada' }] })).toEqual({ users: [{ name: 'Ada' }] });
+    expect(() => schema.parse({ users: [{ id: '1' }] })).toThrow();
+  });
+
+  it('makes the subfields only a conditional selection has optional', () => {
+    const schema = resultSchema('users { id } users @include(if: $a) { id name }');
+    expect(schema.parse({ users: [{ id: '1' }] })).toEqual({ users: [{ id: '1' }] });
+    const full = { users: [{ id: '1', name: 'Ada' }] };
+    expect(schema.parse(full)).toEqual(full);
+    expect(() => schema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+  });
+
+  it('makes the subfields optional when every selection is conditional', () => {
+    const schema = resultSchema('users @include(if: $a) { id } users @include(if: $b) { name }');
+    for (const data of [{}, { users: [{ id: '1' }] }, { users: [{ name: 'Ada' }] }]) {
+      expect(schema.parse(data)).toEqual(data);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Result schemas — fragments
+// ---------------------------------------------------------------------------
+describe('plugin — result schemas (fragments)', () => {
+  it('expands an inline fragment, with and without a type condition', () => {
+    const schema = resultSchema('users { ... on User { id } ... { name } }');
+    const data = { users: [{ id: '1', name: 'Ada' }] };
+    expect(schema.parse(data)).toEqual(data);
+    expect(() => schema.parse({ users: [{ id: '1' }] })).toThrow();
+    expect(() => schema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+  });
+
+  it('expands nested fragments from other document files', () => {
+    const docs = [
+      makeDoc('query Q { users { ...UserCard } }'),
+      makeDoc('fragment Where on Address { city }'),
+      makeDoc('fragment UserCard on User { id ...UserName address { ...Where } }'),
+      makeDoc('fragment UserName on User { name }'),
+    ];
+    const output = plugin(schema, docs, {}) as { content: string; prepend: string[] };
+    const { QQueryResultSchema } = evaluate([...output.prepend, output.content].join('\n'));
+    const data = { users: [{ id: '1', name: 'Ada', address: { city: 'X' } }] };
+    expect(QQueryResultSchema.parse(data)).toEqual(data);
+    expect(() =>
+      QQueryResultSchema.parse({ users: [{ id: '1', name: 'Ada', address: {} }] }),
+    ).toThrow();
+  });
+
+  it('expands a fragment on the root type', () => {
+    const schema = resultSchema('... on Query { users { id } }');
+    expect(schema.parse({ users: [{ id: '1' }] })).toEqual({ users: [{ id: '1' }] });
+    expect(() => schema.parse({})).toThrow();
+  });
+
+  it('requires the fields of a fragment on an interface or union of the object', () => {
+    const schema = resultSchema(
+      'users { ... on Node { id } ... on SearchResult { ... on User { name } } }',
+    );
+    const data = { users: [{ id: '1', name: 'Ada' }] };
+    expect(schema.parse(data)).toEqual(data);
+    expect(() => schema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+    expect(() => schema.parse({ users: [{ id: '1' }] })).toThrow();
+  });
+
+  it('leaves out a fragment that can not apply to the object', () => {
+    const schema = resultSchema('users { id ... on Node { ... on Post { title } } }');
+    expect(schema.parse({ users: [{ id: '1' }] })).toEqual({ users: [{ id: '1' }] });
+  });
+
+  it.each(['@include(if: $a)', '@skip(if: $a)', '@defer'])(
+    'makes the fields of a fragment with %s optional',
+    (directive) => {
+      for (const selection of [
+        `users { id ... on User ${directive} { name address { city } } }`,
+        `users { id ...F ${directive} }`,
+        'users { id ...G }',
+      ]) {
+        const { QQueryResultSchema } = evaluate(
+          runPlugin(`
+            query Q($a: Boolean!) { ${selection} }
+            fragment F on User { name address { city } }
+            fragment G on User { ...F ${directive} }
+          `),
+        );
+        const full = { users: [{ id: '1', name: 'Ada', address: { city: 'X' } }] };
+        expect(QQueryResultSchema.parse(full)).toEqual(full);
+        expect(QQueryResultSchema.parse({ users: [{ id: '1' }] })).toEqual({
+          users: [{ id: '1' }],
+        });
+        expect(() => QQueryResultSchema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+        expect(() =>
+          QQueryResultSchema.parse({ users: [{ id: '1', name: 'Ada', address: {} }] }),
+        ).toThrow();
+      }
+    },
+  );
+
+  it('merges a fragment with the fields beside it', () => {
+    const { QQueryResultSchema } = evaluate(
+      runPlugin(`
+        query Q($a: Boolean!) { users { address { city } ...F @include(if: $a) name } }
+        fragment F on User { name address { zip street } }
+      `),
+    );
+    const data = { users: [{ name: 'Ada', address: { city: 'X' } }] };
+    expect(QQueryResultSchema.parse(data)).toEqual(data);
+    const full = { users: [{ name: 'Ada', address: { city: 'X', zip: null, street: 'Y' } }] };
+    expect(QQueryResultSchema.parse(full)).toEqual(full);
+    expect(() => QQueryResultSchema.parse({ users: [{ address: { city: 'X' } }] })).toThrow();
+  });
+
+  it('warns about a fragment that no document defines', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const output = runPlugin('query Q { users { id ...Missing } }');
+    expect(output).toContain('id: z.string()');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown fragment "Missing"'));
+    warnSpy.mockRestore();
+  });
+
+  it('warns about a fragment that spreads itself, and does not overflow the stack', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    runPlugin(`
+      query Q { users { ...A } }
+      fragment A on User { id posts { author { ...B } } }
+      fragment B on User { name ...A }
+    `);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Fragment "A" spreads itself'));
+    warnSpy.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Result schemas — enum and union types
 // ---------------------------------------------------------------------------
 describe('plugin — result schemas (enum and union)', () => {
@@ -454,6 +670,118 @@ describe('plugin — multiple document files', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Lists
+// ---------------------------------------------------------------------------
+describe('plugin — list variables', () => {
+  function variables(type: string) {
+    return evaluate(runPlugin(`query Q($tags: ${type}) { users { id } }`)).QQueryVariablesSchema;
+  }
+
+  it('[String!] is optional, and its items are not', () => {
+    const schema = variables('[String!]');
+    expect(schema.parse({ tags: null })).toEqual({ tags: null });
+    expect(schema.parse({})).toEqual({});
+    expect(schema.parse({ tags: ['a'] })).toEqual({ tags: ['a'] });
+    expect(() => schema.parse({ tags: [null] })).toThrow();
+  });
+
+  it('[String]! accepts null items', () => {
+    const schema = variables('[String]!');
+    expect(schema.parse({ tags: ['a', null] })).toEqual({ tags: ['a', null] });
+    expect(() => schema.parse({})).toThrow();
+  });
+
+  it('[[Int!]!]! is a list of lists', () => {
+    const schema = variables('[[Int!]!]!');
+    expect(schema.parse({ tags: [[1, '2'], []] })).toEqual({ tags: [[1, 2], []] });
+    expect(() => schema.parse({ tags: [1] })).toThrow();
+    expect(() => schema.parse({ tags: null })).toThrow();
+  });
+
+  it('non-null String items get min(1), nullable items do not', () => {
+    expect(() => variables('[String!]!').parse({ tags: [''] })).toThrow('Tags is required');
+    expect(() => variables('[String!]').parse({ tags: [''] })).toThrow('Tags is required');
+    expect(variables('[String]!').parse({ tags: [''] })).toEqual({ tags: [''] });
+  });
+});
+
+describe('plugin — list input fields', () => {
+  const { QQueryVariablesSchema: schema } = evaluate(
+    runPlugin('query Q($input: ListsInput!) { users { id } }'),
+  );
+  const required = { requiredItems: ['a'], nullableItems: ['a', null] };
+
+  it('lists without an outer ! are optional', () => {
+    expect(schema.parse({ input: required })).toEqual({ input: required });
+    const nulls = {
+      ...required,
+      nullableList: null,
+      allNullable: null,
+      grid: null,
+      addresses: null,
+    };
+    expect(schema.parse({ input: nulls })).toEqual({ input: nulls });
+    expect(() => schema.parse({ input: { nullableItems: [] } })).toThrow();
+  });
+
+  it('items without a ! accept null, and items with one do not', () => {
+    const input = { ...required, allNullable: [null] };
+    expect(schema.parse({ input })).toEqual({ input });
+    expect(() => schema.parse({ input: { ...required, requiredItems: [null] } })).toThrow();
+    expect(() => schema.parse({ input: { ...required, nullableList: [null] } })).toThrow();
+    expect(() => schema.parse({ input: { ...required, addresses: [null] } })).toThrow();
+  });
+
+  it('nests lists', () => {
+    const input = { ...required, grid: [[1], []] };
+    expect(schema.parse({ input })).toEqual({ input });
+    expect(() => schema.parse({ input: { ...required, grid: [1] } })).toThrow();
+    expect(() => schema.parse({ input: { ...required, grid: [null] } })).toThrow();
+  });
+
+  it('min(1) applies to non-null items of a non-null list only', () => {
+    const input = { requiredItems: ['a'], nullableItems: [''], nullableList: [''] };
+    expect(schema.parse({ input })).toEqual({ input });
+    expect(() => schema.parse({ input: { ...required, requiredItems: [''] } })).toThrow(
+      'Required Items is required',
+    );
+  });
+});
+
+describe('plugin — list result fields', () => {
+  const { QQueryResultSchema: schema } = evaluate(
+    runPlugin(`query Q($id: ID!) {
+      user(id: $id) { lists { nullableItems nullableList allNullable grid posts { id } } }
+    }`),
+  );
+  const lists = {
+    nullableItems: ['a', null],
+    nullableList: null,
+    allNullable: [null],
+    grid: [[1, 2]],
+    posts: null,
+  };
+
+  it('tracks the list and its items separately', () => {
+    expect(schema.parse({ user: { lists } })).toEqual({ user: { lists } });
+    const filled = { ...lists, nullableList: ['a'], posts: [{ id: '1' }] };
+    expect(schema.parse({ user: { lists: filled } })).toEqual({ user: { lists: filled } });
+  });
+
+  it('rejects null where the schema has a !', () => {
+    for (const change of [
+      { nullableItems: null },
+      { nullableList: [null] },
+      { grid: [1] },
+      { grid: [null] },
+      { posts: [null] },
+    ]) {
+      expect(() => schema.parse({ user: { lists: { ...lists, ...change } } })).toThrow();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Input type variables
 // ---------------------------------------------------------------------------
 describe('plugin — input type variables', () => {
@@ -461,7 +789,8 @@ describe('plugin — input type variables', () => {
     const output = runPlugin(
       'mutation CreateUser($input: CreateUserInput!) { createUser(input: $input) { id } }',
     );
-    expect(output).toContain('input: z.object(');
+    expect(output).toContain('const CreateUserInputObjectSchema = z.object(');
+    expect(output).toContain('input: CreateUserInputObjectSchema,');
     expect(output).toContain('name:');
     expect(output).toContain('email:');
     expect(output).toContain('age:');
@@ -487,27 +816,22 @@ describe('plugin — input type variables', () => {
     const output = runPlugin(
       'mutation CreateUser($input: CreateUserInput!) { createUser(input: $input) { id } }',
     );
-    expect(output).toContain('input: z.object(');
-    // input is CreateUserInput! — its z.object closes with }),  not }).nullish(),
-    // so the variables schema ends with  }),\n})  (input close then outer close)
-    expect(output).toContain('}),\n})');
+    expect(output).toContain('const CreateUserInputObjectSchema = z.object(');
+    expect(output).toContain('input: CreateUserInputObjectSchema,');
   });
 
   it('nullable input type variable wraps the z.object() with .nullish()', () => {
     const output = runPlugin(
       'mutation UpdateProfile($id: ID!, $profile: UpdateProfileInput) { updateUserProfile(id: $id, profile: $profile) { id } }',
     );
-    expect(output).toContain('profile: z.object(');
-    // The profile object should be followed by .nullish() since UpdateProfileInput is nullable
-    expect(output).toMatch(/profile: z\.object\([\s\S]*?\)\.nullish\(\)/);
+    expect(output).toContain('profile: UpdateProfileInputObjectSchema.nullish()');
   });
 
   it('list of input types generates .array()', () => {
     const output = runPlugin(
       'mutation CreateUsers($inputs: [CreateUserInput!]!) { createUsers(inputs: $inputs) { id } }',
     );
-    expect(output).toContain('inputs: z.object(');
-    expect(output).toContain('.array()');
+    expect(output).toContain('inputs: CreateUserInputObjectSchema.array(),');
   });
 
   it('resolves a nested input type inside a user input type', () => {
@@ -515,7 +839,8 @@ describe('plugin — input type variables', () => {
       'mutation CreateUser($input: CreateUserInput!) { createUser(input: $input) { id } }',
     );
     // CreateUserInput has address: AddressInput (nullable)
-    expect(output).toContain('address: z.object(');
+    expect(output).toContain('const AddressInputObjectSchema = z.object(');
+    expect(output).toContain('address: AddressInputObjectSchema');
     expect(output).toContain('street: z.string()');
     expect(output).toContain('city: z.string()');
     expect(output).toContain('country: z.string()');
@@ -526,7 +851,7 @@ describe('plugin — input type variables', () => {
       'mutation UpdateProfile($id: ID!, $profile: UpdateProfileInput) { updateUserProfile(id: $id, profile: $profile) { id } }',
     );
     // UpdateProfileInput has an AddressInput field
-    expect(output).toContain('address: z.object(');
+    expect(output).toContain('address: AddressInputObjectSchema');
     expect(output).toContain('street:');
     expect(output).toContain('city:');
     expect(output).toContain('country:');
@@ -536,8 +861,7 @@ describe('plugin — input type variables', () => {
     const output = runPlugin(
       'mutation UpdateProfile($id: ID!, $profile: UpdateProfileInput) { updateUserProfile(id: $id, profile: $profile) { id } }',
     );
-    // address: AddressInput (nullable) → z.object({...}).nullish()
-    expect(output).toMatch(/address: z\.object\([\s\S]*?\)\.nullish\(\)/);
+    expect(output).toContain('address: AddressInputObjectSchema.nullish()');
   });
 
   it('field named "id" inside an input type skips min(1)', () => {

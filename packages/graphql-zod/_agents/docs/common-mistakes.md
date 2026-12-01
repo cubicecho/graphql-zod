@@ -7,7 +7,6 @@ Mistakes that are easy to make with this package, most of them silent, each with
 - [Expecting `$id` to reject an empty string](#expecting-id-to-reject-an-empty-string)
 - [Expecting enums to be checked](#expecting-enums-to-be-checked)
 - [Expecting input objects to be checked](#expecting-input-objects-to-be-checked)
-- [Leaving out a nullable list](#leaving-out-a-nullable-list)
 - [Passing ISO strings for DateTime](#passing-iso-strings-for-datetime)
 
 ## Passing a document whose first definition is not the operation
@@ -83,23 +82,6 @@ const document = parse(
 const schema = inferZodSchema(document, {
   scalars: { CreateUserInput: z.object({ name: z.string().min(1) }) },
 });
-```
-
-## Leaving out a nullable list
-
-`[String]` and `[String!]` become required arrays, so a missing or `null` list is rejected although GraphQL accepts it. Override the variable:
-
-```ts
-import type { TypedQueryDocumentNode } from 'graphql';
-import { parse } from 'graphql';
-import { z } from 'zod';
-import { inferZodSchema } from '@vantreeseba/graphql-zod';
-
-const document = parse(
-  'query Posts($tags: [String!]) { posts(tags: $tags) { id } }',
-) as TypedQueryDocumentNode<unknown, { tags?: string[] | null }>;
-
-const schema = inferZodSchema(document, { overrides: { tags: z.string().array().nullish() } });
 ```
 
 ## Passing ISO strings for DateTime
