@@ -48,7 +48,7 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 | `packages/graphql-zod-codegen/test/` | integration test through `@graphql-codegen/core`, and its fixtures |
 | `packages/*/vitest.config.ts` | dedupes and inlines `graphql` so it loads once; the plugin's aliases the runtime to its source |
 | `packages/*/_agents/docs/` | pages for agents using that package; they ship with it |
-| `.github/workflows/` | CI; nothing publishes |
+| `.github/workflows/`, `.releaserc.json` | CI, and releases from `main` |
 
 ## Key conventions
 
@@ -60,6 +60,14 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 - User scalar overrides merge over the default map (user wins)
 - User field overrides (runtime) replace generated types wholesale
 - Tests live alongside source as `*.test.ts`; integration tests go under `test/integration/`
+
+## Releases
+
+`release.yml` runs semantic-release at the root after Test passes on `main`. One repo-wide version, from the `v*` tags: any release bumps and publishes both packages, sets the plugin's peer on the runtime to that version or later, and commits `CHANGELOG.md`, the lockfile and the package versions.
+
+- Commit types decide it: `feat` is a minor, `fix` and `perf` a patch, a `BREAKING CHANGE:` footer a major. The rest release nothing.
+- npm authenticates by OIDC trusted publishing. Each package needs an entry on npm that names `release.yml`; there is no token.
+- The job is skipped until the repository variable `RELEASES_ENABLED` is `true`, and semantic-release stops before changing anything without a `v*` tag and both packages on npm. The first version is published and tagged by hand.
 
 ## Always
 
@@ -75,6 +83,7 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 
 ## Never
 
+- Edit a package's version or `CHANGELOG.md`; releases write those.
 - Hand-edit or commit `llms.txt`, `_agents/docs/exports/`, `dist/` or `test/fixtures/__generated__/`.
 - Write a package's version in prose.
 - Use graphql's `instanceof`-based predicates on schema types in the plugin: they fail when CJS and ESM copies of `graphql` share a process. Use the helpers at the top of its `src/index.ts`.

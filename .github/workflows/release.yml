@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: ["Test"]
+    branches: [main]
+    types: [completed]
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # Held until the repository variable RELEASES_ENABLED is 'true'. It goes on last, after each
+    # package was published once by hand and has a trusted publisher: semantic-release pushes the
+    # tag before it publishes, so a publish that fails leaves a version that is not on npm.
+    #
+    # Test also runs on pull requests, and a fork can name its branch main, hence the event check.
+    if: >-
+      vars.RELEASES_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          registry-url: 'https://registry.npmjs.org'
+
+      - run: npm ci
+
+      # A build that fails has to fail here, before semantic-release pushes a tag.
+      - name: Build
+        run: npm run build
+
+      # npm authenticates by OIDC trusted publishing (id-token: write), so there is no token. Each
+      # package needs its own trusted-publisher entry on npm, naming exactly `release.yml`.
+      - name: Release
+        run: npx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
