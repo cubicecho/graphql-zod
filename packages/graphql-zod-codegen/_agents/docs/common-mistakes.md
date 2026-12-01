@@ -2,7 +2,6 @@
 
 Mistakes that are easy to make with the plugin and the schemas it writes, many of them silent, each with what happens and the fix.
 
-- [Putting the package name in `plugins`](#putting-the-package-name-in-plugins)
 - [Installing the runtime as a dev dependency](#installing-the-runtime-as-a-dev-dependency)
 - [Validating results that use aliases, fragments or `@include`](#validating-results-that-use-aliases-fragments-or-include)
 - [Expecting enums to be checked](#expecting-enums-to-be-checked)
@@ -12,15 +11,6 @@ Mistakes that are easy to make with the plugin and the schemas it writes, many o
 - [Using a self-referencing input](#using-a-self-referencing-input)
 - [Leaving an operation anonymous](#leaving-an-operation-anonymous)
 - [Trusting blank numbers and empty ids](#trusting-blank-numbers-and-empty-ids)
-
-## Putting the package name in `plugins`
-
-`plugins: ['@vantreeseba/graphql-zod-codegen']` fails with `No "exports" main defined`. Load it through a local file:
-
-```js
-// zod-plugin.mjs, listed as plugins: ['./zod-plugin.mjs']
-export { plugin } from '@vantreeseba/graphql-zod-codegen';
-```
 
 ## Installing the runtime as a dev dependency
 

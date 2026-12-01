@@ -13,16 +13,11 @@ npm install ../graphql-zod/vantreeseba-graphql-zod-[0-9]*.tgz graphql zod
 npm install --save-dev ../graphql-zod/vantreeseba-graphql-zod-codegen-*.tgz @graphql-codegen/cli
 ```
 
-Install the runtime, `@vantreeseba/graphql-zod`, first: it is a peer dependency of the plugin, and npm can't fetch it. Keep it in `dependencies`, because the generated file imports `numericString` from it when it runs. The plugin belongs in `devDependencies`, and it is ESM only.
+Install the runtime, `@vantreeseba/graphql-zod`, first: it is a peer dependency of the plugin, and npm can't fetch it. Keep it in `dependencies`, because the generated file imports `numericString` from it when it runs. The plugin belongs in `devDependencies`. Both are ESM only; on Node 20.19, 22.12 or later, `require` loads them too.
 
 ## Load the plugin
 
-Load it through a local file. The package name alone doesn't work in `plugins`: graphql-codegen's CLI resolves it with a condition the package's `exports` doesn't have, and fails with `No "exports" main defined`.
-
-```js
-// zod-plugin.mjs
-export { plugin } from '@vantreeseba/graphql-zod-codegen';
-```
+Put the package name in `plugins`:
 
 ```ts
 // codegen.ts
@@ -33,7 +28,7 @@ const config: CodegenConfig = {
   documents: 'src/**/*.graphql',
   generates: {
     'src/__generated__/zod-schemas.ts': {
-      plugins: ['./zod-plugin.mjs'],
+      plugins: ['@vantreeseba/graphql-zod-codegen'],
       config: {
         scalars: { DateTime: 'z.string().datetime()' },
       },
@@ -44,7 +39,7 @@ const config: CodegenConfig = {
 export default config;
 ```
 
-The path is relative to the directory the CLI runs in. Then run `npx graphql-codegen --config codegen.ts`. [Generated output](generated-output.md) has what it writes.
+Then run `npx graphql-codegen --config codegen.ts`. [Generated output](generated-output.md) has what it writes.
 
 ## The `scalars` option
 

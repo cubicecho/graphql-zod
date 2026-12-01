@@ -10,7 +10,7 @@ git clone https://github.com/cubicecho/graphql-zod ../graphql-zod
 npm install ../graphql-zod/vantreeseba-graphql-zod-[0-9]*.tgz graphql zod
 ```
 
-It is ESM only. `graphql` and `zod` are peer dependencies.
+It is ESM only; on Node 20.19, 22.12 or later, `require` loads it too. `graphql` and `zod` are peer dependencies.
 
 ## Runtime or codegen
 

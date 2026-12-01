@@ -19,12 +19,7 @@ npm install --save-dev ../graphql-zod/vantreeseba-graphql-zod-codegen-*.tgz @gra
 
 ## Quick start
 
-Create these files in your project. The CLI can't load the plugin by its package name, so a one-line local file passes it on:
-
-```js
-// zod-plugin.mjs
-export { plugin } from '@vantreeseba/graphql-zod-codegen';
-```
+Create these files in your project:
 
 ```graphql
 # schema.graphql
@@ -45,7 +40,7 @@ const config: CodegenConfig = {
   schema: 'schema.graphql',
   documents: 'src/**/*.graphql',
   generates: {
-    'src/__generated__/zod-schemas.ts': { plugins: ['./zod-plugin.mjs'] },
+    'src/__generated__/zod-schemas.ts': { plugins: ['@vantreeseba/graphql-zod-codegen'] },
   },
 };
 
