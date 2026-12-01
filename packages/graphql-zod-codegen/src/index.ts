@@ -215,22 +215,45 @@ function buildVariablesSchema(
   return `z.object({\n${fields.join(',\n')},\n})`;
 }
 
+/** One selection of a response key, and whether a directive can leave it out of the response. */
+type FieldSelection = { node: FieldNode; conditional: boolean };
+
+/** A selection set that applies to an object, and whether a directive can leave it out. */
+type AppliedSelectionSet = { selectionSet: SelectionSetNode; conditional: boolean };
+
+/** Directives that can leave what they are on out of a response. */
+const CONDITIONAL_DIRECTIVES = ['include', 'skip'];
+
+function isConditional(node: FieldNode): boolean {
+  return (node.directives ?? []).some((d) => CONDITIONAL_DIRECTIVES.includes(d.name.value));
+}
+
+/**
+ * Builds the code of one response key. The key's selections are merged: it is optional when every
+ * one of them is conditional.
+ */
 function buildFieldCode(
-  field: FieldNode,
+  responseKey: string,
+  selections: FieldSelection[],
   parentType: GraphQLObjectType,
   scalarCodeMap: Record<string, string>,
 ): string | null {
-  const fieldName = field.name.value;
-  const fieldDef = parentType.getFields()[fieldName];
+  const fieldDef = parentType.getFields()[selections[0].node.name.value];
   if (!fieldDef) return null;
 
   const rawType = fieldDef.type as GraphQLOutputType;
   const namedType: GraphQLNamedType = getGqlNamedType(rawType);
 
+  // When the object is there because of its only selection, so is everything in that selection.
+  const isMerged = selections.length > 1;
+  const subselections = selections.flatMap(({ node: { selectionSet }, conditional }) =>
+    selectionSet ? [{ selectionSet, conditional: isMerged && conditional }] : [],
+  );
+
   let code: string;
 
-  if (isGqlObjectType(namedType) && field.selectionSet) {
-    const inner = buildSelectionSetCode(field.selectionSet, namedType, scalarCodeMap);
+  if (isGqlObjectType(namedType) && subselections.length > 0) {
+    const inner = buildSelectionSetCode(subselections, namedType, scalarCodeMap);
     code = `z.object({\n${inner}\n})`;
   } else if (isGqlEnumType(namedType)) {
     // TODO: generate z.enum([...values]) instead of z.string()
@@ -247,19 +270,35 @@ function buildFieldCode(
     code = 'z.any()';
   }
 
-  return `  ${fieldName}: ${wrapTypeLevels(code, readTypeLevels(rawType))}`;
+  code = wrapTypeLevels(code, readTypeLevels(rawType));
+
+  const isOptional = selections.every(({ conditional }) => conditional);
+  if (isOptional && isGqlNonNull(rawType)) code = `${code}.optional()`;
+
+  return `  ${responseKey}: ${code}`;
 }
 
 function buildSelectionSetCode(
-  selectionSet: SelectionSetNode,
+  selectionSets: AppliedSelectionSet[],
   parentType: GraphQLObjectType,
   scalarCodeMap: Record<string, string>,
 ): string {
+  const fields = new Map<string, FieldSelection[]>();
+
+  for (const { selectionSet, conditional } of selectionSets) {
+    for (const node of selectionSet.selections) {
+      if (node.kind !== Kind.FIELD) continue; // TODO: handle fragments
+      const responseKey = node.alias?.value ?? node.name.value;
+      const selections = fields.get(responseKey) ?? [];
+      selections.push({ node, conditional: conditional || isConditional(node) });
+      fields.set(responseKey, selections);
+    }
+  }
+
   const lines: string[] = [];
 
-  for (const selection of selectionSet.selections) {
-    if (selection.kind !== Kind.FIELD) continue; // TODO: handle fragments
-    const line = buildFieldCode(selection, parentType, scalarCodeMap);
+  for (const [responseKey, selections] of fields) {
+    const line = buildFieldCode(responseKey, selections, parentType, scalarCodeMap);
     if (line) lines.push(line);
   }
 
@@ -279,7 +318,8 @@ function buildResultSchema(
 
   if (!rootType || !op.selectionSet) return 'z.object({})';
 
-  const inner = buildSelectionSetCode(op.selectionSet, rootType, scalarCodeMap);
+  const root = { selectionSet: op.selectionSet, conditional: false };
+  const inner = buildSelectionSetCode([root], rootType, scalarCodeMap);
   return `z.object({\n${inner}\n})`;
 }
 

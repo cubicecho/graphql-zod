@@ -33,7 +33,11 @@ A non-null `String` or `ID` variable or input field not named exactly `id` gets 
 
 ## Results
 
-Result schemas cover plain fields of object types only, without `.min(1)`. Fragments, inline fragments and `__typename` are left out, an alias is written under the field's own name, and `@include` and `@skip` are not read. Keep those out of operations whose results you validate: see [common mistakes](common-mistakes.md#validating-results-that-use-aliases-fragments-or-include).
+Result schemas cover fields of object types, without `.min(1)`, under the key each has in the response: its alias, or its name.
+
+A field with `@include` or `@skip` gets `.optional()`, whatever the directive's argument is. A key selected more than once is merged, as GraphQL does: the selection sets combine, and the key is required when any of the selections is unconditional. Where an object is selected more than once, the subfields of a conditional selection are optional.
+
+Fragments, inline fragments and `__typename` are left out: see [common mistakes](common-mistakes.md#validating-results-that-use-fragments).
 
 ## Lists
 

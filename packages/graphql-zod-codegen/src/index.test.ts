@@ -395,6 +395,88 @@ describe('plugin — JSONObject scalar', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Result schemas — response keys
+// ---------------------------------------------------------------------------
+function resultSchema(selection: string) {
+  return evaluate(runPlugin(`query Q($id: ID!, $a: Boolean!, $b: Boolean!) { ${selection} }`))
+    .QQueryResultSchema;
+}
+
+describe('plugin — result schemas (aliases)', () => {
+  it('keys a field by its alias', () => {
+    const schema = resultSchema('user(id: $id) { label: name }');
+    expect(schema.parse({ user: { label: 'Ada' } })).toEqual({ user: { label: 'Ada' } });
+    expect(() => schema.parse({ user: { name: 'Ada' } })).toThrow();
+  });
+
+  it('keys a root field by its alias', () => {
+    const schema = resultSchema('me: user(id: $id) { name }');
+    expect(schema.parse({ me: { name: 'Ada' } })).toEqual({ me: { name: 'Ada' } });
+    expect(() => schema.parse({ me: {} })).toThrow();
+  });
+
+  it('keeps two aliases of one field apart', () => {
+    const schema = resultSchema('a: user(id: $id) { name } b: user(id: $id) { email }');
+    const data = { a: { name: 'Ada' }, b: { email: 'ada@example.com' } };
+    expect(schema.parse(data)).toEqual(data);
+  });
+});
+
+describe('plugin — result schemas (@include and @skip)', () => {
+  it('makes the field optional, and still checks it when it is there', () => {
+    const schema = resultSchema(
+      'user(id: $id) { id name @include(if: $a) posts @skip(if: $b) { id } }',
+    );
+    expect(schema.parse({ user: { id: '1' } })).toEqual({ user: { id: '1' } });
+    const full = { user: { id: '1', name: 'Ada', posts: [{ id: '2' }] } };
+    expect(schema.parse(full)).toEqual(full);
+    expect(() => schema.parse({ user: { id: '1', name: null } })).toThrow();
+    expect(() => schema.parse({ user: { id: '1', posts: [{}] } })).toThrow();
+  });
+
+  it('leaves the subfields of a conditional field required', () => {
+    const schema = resultSchema('users @include(if: $a) { id }');
+    expect(schema.parse({})).toEqual({});
+    expect(() => schema.parse({ users: [{}] })).toThrow();
+  });
+});
+
+describe('plugin — result schemas (the same response key twice)', () => {
+  it('merges the selection sets', () => {
+    const schema = resultSchema(
+      'user(id: $id) { name address { city } } user(id: $id) { email address { zip } }',
+    );
+    const data = { user: { name: 'Ada', email: 'a@b.c', address: { city: 'X', zip: null } } };
+    expect(schema.parse(data)).toEqual(data);
+    expect(() => schema.parse({ user: { name: 'Ada', address: { city: 'X' } } })).toThrow();
+    expect(() => schema.parse({ user: { email: 'a@b.c', address: { city: 'X' } } })).toThrow();
+  });
+
+  it('is required when any selection is unconditional', () => {
+    const schema = resultSchema(
+      'users { name @include(if: $a) name id @skip(if: $a) id @skip(if: $b) }',
+    );
+    expect(schema.parse({ users: [{ name: 'Ada' }] })).toEqual({ users: [{ name: 'Ada' }] });
+    expect(() => schema.parse({ users: [{ id: '1' }] })).toThrow();
+  });
+
+  it('makes the subfields only a conditional selection has optional', () => {
+    const schema = resultSchema('users { id } users @include(if: $a) { id name }');
+    expect(schema.parse({ users: [{ id: '1' }] })).toEqual({ users: [{ id: '1' }] });
+    const full = { users: [{ id: '1', name: 'Ada' }] };
+    expect(schema.parse(full)).toEqual(full);
+    expect(() => schema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+  });
+
+  it('makes the subfields optional when every selection is conditional', () => {
+    const schema = resultSchema('users @include(if: $a) { id } users @include(if: $b) { name }');
+    for (const data of [{}, { users: [{ id: '1' }] }, { users: [{ name: 'Ada' }] }]) {
+      expect(schema.parse(data)).toEqual(data);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Result schemas — enum and union types
 // ---------------------------------------------------------------------------
 describe('plugin — result schemas (enum and union)', () => {
