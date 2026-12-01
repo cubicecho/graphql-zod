@@ -57,7 +57,7 @@ Result schemas cover fields of object types, without `.min(1)`, under the key ea
 
 A field with `@include` or `@skip` gets `.optional()`, whatever the directive's argument is. A key selected more than once is merged, as GraphQL does: the selection sets combine, and the key is required when any of the selections is unconditional. Where an object is selected more than once, the subfields of a conditional selection are optional.
 
-Fragment spreads and inline fragments are expanded in place, including fragments in other files under `documents`, and fields of one with `@include`, `@skip` or `@defer` are optional. A fragment on an interface or union the object belongs to applies to it, and one on another object type is left out. A fragment no document defines is left out with a warning, so its fields are stripped from what `parse` returns.
+Fragment spreads and inline fragments are expanded in place, including fragments in other files under `documents` and, with the `near-operation-file` preset, those it passes as `externalFragments`, and fields of one with `@include`, `@skip` or `@defer` are optional. A fragment on an interface or union the object belongs to applies to it, and one on another object type is left out. A fragment no document defines is left out with a warning, so its fields are stripped from what `parse` returns.
 
 `__typename` is left out.
 

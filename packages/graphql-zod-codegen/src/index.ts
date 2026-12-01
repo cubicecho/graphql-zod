@@ -63,6 +63,11 @@ function getGqlNamedType(type: GraphQLOutputType): GraphQLNamedType {
 
 type PluginConfig = {
   scalars?: Record<string, string>;
+  /**
+   * Fragments outside of the plugin's documents. Presets that write one file per document, such as
+   * near-operation-file, set it to the fragments from other files, nested ones included.
+   */
+  externalFragments?: { node: FragmentDefinitionNode }[];
 };
 
 function toStartCase(str: string): string {
@@ -331,7 +336,7 @@ function buildVariablesSchema(
 type ResultContext = {
   schema: GraphQLSchema;
   scalarCodeMap: Record<string, string>;
-  /** Every fragment in the documents the plugin was given, by name. */
+  /** Every fragment in the documents or the config the plugin was given, by name. */
   fragments: Map<string, FragmentDefinitionNode>;
 };
 
@@ -516,8 +521,12 @@ function buildResultSchema(op: OperationDefinitionNode, context: ResultContext):
   return `z.object({\n${inner}\n})`;
 }
 
-function findFragments(documents: Types.DocumentFile[]): Map<string, FragmentDefinitionNode> {
-  const fragments = new Map<string, FragmentDefinitionNode>();
+/** Finds the fragments by name. One in the documents wins over an external one. */
+function findFragments(
+  documents: Types.DocumentFile[],
+  externalFragments: { node: FragmentDefinitionNode }[] = [],
+): Map<string, FragmentDefinitionNode> {
+  const fragments = new Map(externalFragments.map(({ node }) => [node.name.value, node]));
 
   for (const { document } of documents) {
     for (const def of document?.definitions ?? []) {
@@ -534,7 +543,11 @@ export const plugin: PluginFunction<PluginConfig> = (schema: GraphQLSchema, docu
     ...config.scalars,
   };
 
-  const context: ResultContext = { schema, scalarCodeMap, fragments: findFragments(documents) };
+  const context: ResultContext = {
+    schema,
+    scalarCodeMap,
+    fragments: findFragments(documents, config.externalFragments),
+  };
   const inputSchemas = new InputSchemas(scalarCodeMap);
   const blocks: string[] = [];
 
