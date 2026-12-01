@@ -55,7 +55,7 @@ export const postsVariables = PostsQueryVariablesSchema.extend({
 
 ## Passing Zod types in `scalars`
 
-The plugin's `scalars` takes code strings, unlike `inferZodSchema`'s, which takes Zod types. Write `DateTime: 'z.string()'`, not `DateTime: z.string()`.
+The plugin's `scalars` takes code strings, unlike `inferZodSchema`'s, which takes Zod types. A Zod type is written as `[object Object]`, and the generated file doesn't parse. Write `DateTime: 'z.string()'`, not `DateTime: z.string()`.
 
 ## Using a self-referencing input
 
