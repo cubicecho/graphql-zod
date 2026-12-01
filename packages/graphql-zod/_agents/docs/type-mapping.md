@@ -42,22 +42,22 @@ A nullable type gets `.nullish()`: the value, `null` or nothing. A non-null type
 
 ## Lists
 
-A list gets one `.array()` at the end, however deep the list is. A `!` at any depth makes the items non-null.
+Each list in a type gets its own `.array()`, followed by `.nullish()` unless that list has a `!`. Items get `.nullish()` unless they have a `!`.
 
 | GraphQL | Zod |
 |---|---|
 | `[String!]!` | required array of strings |
-| `[String]!` | required array of strings; `null` items rejected |
-| `[String!]` | required array of strings |
-| `[String]` | required array; `null` items accepted |
-| `[[Int!]!]!` | flat array of numbers |
+| `[String]!` | required array; `null` items accepted |
+| `[String!]` | array of strings, `null` or nothing |
+| `[String]` | array, `null` or nothing; `null` items accepted |
+| `[[Int!]!]!` | required array of arrays of numbers |
 
-A `String` or `ID` list with a `!` applies `.min(1)` to its items. No list is ever optional. See [common mistakes](common-mistakes.md#leaving-out-a-nullable-list).
+A `String` or `ID` list applies `.min(1)` to its items when they are non-null, whether or not the list is, so `[String!]` accepts `null` and `[]` but not `['']`. The message is the variable's: `Tags is required`.
 
-The plugin follows the same rules for an operation's own variables. Input object fields and results differ: see its [generated output](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/_agents/docs/generated-output.md#lists).
+The plugin follows the same rules, except that it leaves out `.min(1)` for the items of an optional list in an input object: see its [generated output](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/_agents/docs/generated-output.md#lists).
 
 ## Types that are not resolved
 
 An input object, an enum, or a scalar that is not in the map is `z.any()`, with a `console.warn` line starting `[graphql-zod]`. Nothing throws. Nullability and lists still apply around `z.any()`.
 
-`resolveTypeInfo` and its `VariableInfo` type are exported for the plugin. It fills in the object it is given and returns it; `info` must start as `{ name, nullable: true, array: false, typeName: '' }`.
+`resolveTypeInfo` and its `VariableInfo` and `ResolvedTypeInfo` types are exported for the plugin. It fills in the object it is given and returns it; `info` must start as `{ name, nullable: true, array: false, typeName: '' }`. In a list, `nullable` is false when there is a `!` at any depth. `lists` and `itemNullable`, which are on the returned `ResolvedTypeInfo`, have each level: `lists` is the lists from the outermost in, and `itemNullable` is the named type's own.

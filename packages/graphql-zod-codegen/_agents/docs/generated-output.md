@@ -37,17 +37,17 @@ Result schemas cover plain fields of object types only, without `.min(1)`. Fragm
 
 ## Lists
 
-A list gets one `.array()` at the end, however deep the list is.
+Each list in a type gets its own `.array()`, followed by `.nullish()` unless that list has a `!`. Items get `.nullish()` unless they have a `!`. The same holds in variables, input fields and results.
 
-| GraphQL | Variable | Input field or result field |
-|---|---|---|
-| `[String!]!` | required array of strings | required array of strings |
-| `[String]!` | required array of strings; `null` items rejected | the same |
-| `[String!]` | required array of strings | required array; `null` items accepted |
-| `[String]` | required array; `null` items accepted | the same |
-| `[[Int!]!]!` | flat array of numbers | the same |
+| GraphQL | Zod |
+|---|---|
+| `[String!]!` | required array of strings |
+| `[String]!` | required array; `null` items accepted |
+| `[String!]` | array of strings, `null` or nothing |
+| `[String]` | array, `null` or nothing; `null` items accepted |
+| `[[Int!]!]!` | required array of arrays of numbers |
 
-In variables and input fields, `.min(1)` applies to the items of a `String` or `ID` list that counts as non-null: a `!` at any depth for a variable, an outer `!` for an input field. No list is ever optional.
+In variables and input fields, `.min(1)` applies to the non-null items of a `String` or `ID` list. In an input field the list must be non-null too: items of an optional list are not checked, so `tags: [String!]` accepts `['']` as an input field and not as a variable.
 
 ## Types that are not resolved
 

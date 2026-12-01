@@ -55,7 +55,7 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 - Each package's exports go through its `src/index.ts`
 - The runtime exports the building blocks the plugin reuses; don't duplicate them in the plugin
 - Unknown GraphQL types fall back to `z.any()` and emit `console.warn`
-- Nullable fields get `.nullish()`; list fields get `.array()`
+- Nullable fields get `.nullish()`; each list gets `.array()`, with its own `.nullish()`
 - Non-null string/ID fields with a name other than `id` get `.min(1)`
 - User scalar overrides merge over the default map (user wins)
 - User field overrides (runtime) replace generated types wholesale

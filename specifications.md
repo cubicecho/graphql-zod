@@ -85,8 +85,8 @@ User-supplied `options.scalars` entries are merged over this map (user wins on c
 ## Nullability & Arrays
 
 - GraphQL nullable types → `.nullish()` applied to the Zod type.
-- GraphQL list types → `.array()` applied to the Zod type.
-- Non-null (`!`) types → no `.nullish()` wrapper; required `z.string()` fields also get `.min(1, { message })`.
+- GraphQL list types → `.array()` applied to the Zod type, once per list in the type. Each list, and its items, are nullable on their own: `[String!]` is `.array().nullish()` around `z.string()`, and `[String]!` is `.array()` around `z.string().nullish()`.
+- Non-null (`!`) types → no `.nullish()` wrapper; required `z.string()` fields also get `.min(1, { message })`. In a list that is the non-null items; codegen leaves out the items of an optional list in an input object.
 - The `id` field name is always treated as non-min-length regardless of nullability (mirrors reference behavior).
 
 ---

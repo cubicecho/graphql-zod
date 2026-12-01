@@ -1,6 +1,7 @@
 import type { Types } from '@graphql-codegen/plugin-helpers';
 import { buildSchema, parse } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
+import { evaluate } from '../test/evaluate.js';
 import { plugin } from './index.js';
 
 // ---------------------------------------------------------------------------
@@ -53,6 +54,15 @@ const TEST_SCHEMA_SDL = `
     posts: [Post!]!
     address: Address
     role: UserRole!
+    lists: Lists
+  }
+
+  type Lists {
+    nullableItems: [String]!
+    nullableList: [String!]
+    allNullable: [String]
+    grid: [[Int!]!]!
+    posts: [Post!]
   }
 
   type Post {
@@ -92,6 +102,15 @@ const TEST_SCHEMA_SDL = `
   input UpdateUserInput {
     id: ID!
     name: String
+  }
+
+  input ListsInput {
+    requiredItems: [String!]!
+    nullableItems: [String]!
+    nullableList: [String!]
+    allNullable: [String]
+    grid: [[Int!]!]
+    addresses: [AddressInput!]
   }
 `;
 
@@ -450,6 +469,118 @@ describe('plugin — multiple document files', () => {
     const content = typeof result === 'string' ? result : result.content;
     expect(content).toContain('GetUserQueryVariablesSchema');
     expect(content).toContain('DeleteUserMutationVariablesSchema');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lists
+// ---------------------------------------------------------------------------
+describe('plugin — list variables', () => {
+  function variables(type: string) {
+    return evaluate(runPlugin(`query Q($tags: ${type}) { users { id } }`)).QQueryVariablesSchema;
+  }
+
+  it('[String!] is optional, and its items are not', () => {
+    const schema = variables('[String!]');
+    expect(schema.parse({ tags: null })).toEqual({ tags: null });
+    expect(schema.parse({})).toEqual({});
+    expect(schema.parse({ tags: ['a'] })).toEqual({ tags: ['a'] });
+    expect(() => schema.parse({ tags: [null] })).toThrow();
+  });
+
+  it('[String]! accepts null items', () => {
+    const schema = variables('[String]!');
+    expect(schema.parse({ tags: ['a', null] })).toEqual({ tags: ['a', null] });
+    expect(() => schema.parse({})).toThrow();
+  });
+
+  it('[[Int!]!]! is a list of lists', () => {
+    const schema = variables('[[Int!]!]!');
+    expect(schema.parse({ tags: [[1, '2'], []] })).toEqual({ tags: [[1, 2], []] });
+    expect(() => schema.parse({ tags: [1] })).toThrow();
+    expect(() => schema.parse({ tags: null })).toThrow();
+  });
+
+  it('non-null String items get min(1), nullable items do not', () => {
+    expect(() => variables('[String!]!').parse({ tags: [''] })).toThrow('Tags is required');
+    expect(() => variables('[String!]').parse({ tags: [''] })).toThrow('Tags is required');
+    expect(variables('[String]!').parse({ tags: [''] })).toEqual({ tags: [''] });
+  });
+});
+
+describe('plugin — list input fields', () => {
+  const { QQueryVariablesSchema: schema } = evaluate(
+    runPlugin('query Q($input: ListsInput!) { users { id } }'),
+  );
+  const required = { requiredItems: ['a'], nullableItems: ['a', null] };
+
+  it('lists without an outer ! are optional', () => {
+    expect(schema.parse({ input: required })).toEqual({ input: required });
+    const nulls = {
+      ...required,
+      nullableList: null,
+      allNullable: null,
+      grid: null,
+      addresses: null,
+    };
+    expect(schema.parse({ input: nulls })).toEqual({ input: nulls });
+    expect(() => schema.parse({ input: { nullableItems: [] } })).toThrow();
+  });
+
+  it('items without a ! accept null, and items with one do not', () => {
+    const input = { ...required, allNullable: [null] };
+    expect(schema.parse({ input })).toEqual({ input });
+    expect(() => schema.parse({ input: { ...required, requiredItems: [null] } })).toThrow();
+    expect(() => schema.parse({ input: { ...required, nullableList: [null] } })).toThrow();
+    expect(() => schema.parse({ input: { ...required, addresses: [null] } })).toThrow();
+  });
+
+  it('nests lists', () => {
+    const input = { ...required, grid: [[1], []] };
+    expect(schema.parse({ input })).toEqual({ input });
+    expect(() => schema.parse({ input: { ...required, grid: [1] } })).toThrow();
+    expect(() => schema.parse({ input: { ...required, grid: [null] } })).toThrow();
+  });
+
+  it('min(1) applies to non-null items of a non-null list only', () => {
+    const input = { requiredItems: ['a'], nullableItems: [''], nullableList: [''] };
+    expect(schema.parse({ input })).toEqual({ input });
+    expect(() => schema.parse({ input: { ...required, requiredItems: [''] } })).toThrow(
+      'Required Items is required',
+    );
+  });
+});
+
+describe('plugin — list result fields', () => {
+  const { QQueryResultSchema: schema } = evaluate(
+    runPlugin(`query Q($id: ID!) {
+      user(id: $id) { lists { nullableItems nullableList allNullable grid posts { id } } }
+    }`),
+  );
+  const lists = {
+    nullableItems: ['a', null],
+    nullableList: null,
+    allNullable: [null],
+    grid: [[1, 2]],
+    posts: null,
+  };
+
+  it('tracks the list and its items separately', () => {
+    expect(schema.parse({ user: { lists } })).toEqual({ user: { lists } });
+    const filled = { ...lists, nullableList: ['a'], posts: [{ id: '1' }] };
+    expect(schema.parse({ user: { lists: filled } })).toEqual({ user: { lists: filled } });
+  });
+
+  it('rejects null where the schema has a !', () => {
+    for (const change of [
+      { nullableItems: null },
+      { nullableList: [null] },
+      { grid: [1] },
+      { grid: [null] },
+      { posts: [null] },
+    ]) {
+      expect(() => schema.parse({ user: { lists: { ...lists, ...change } } })).toThrow();
+    }
   });
 });
 

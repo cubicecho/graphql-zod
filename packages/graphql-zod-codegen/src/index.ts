@@ -8,7 +8,12 @@
  */
 
 import type { PluginFunction } from '@graphql-codegen/plugin-helpers';
-import { type VariableInfo, defaultScalarCodeMap, resolveTypeInfo } from '@vantreeseba/graphql-zod';
+import {
+  type ResolvedTypeInfo,
+  type VariableInfo,
+  defaultScalarCodeMap,
+  resolveTypeInfo,
+} from '@vantreeseba/graphql-zod';
 import {
   type FieldNode,
   type GraphQLEnumType,
@@ -70,6 +75,39 @@ function capitalize(str: string): string {
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
+type TypeLevels = Pick<ResolvedTypeInfo, 'lists' | 'itemNullable'>;
+
+/**
+ * Reads the nullability of each level of a schema type, as `resolveTypeInfo` does for the type a
+ * variable is declared with.
+ */
+function readTypeLevels(type: GraphQLOutputType): TypeLevels {
+  const lists: TypeLevels['lists'] = [];
+  let t = type;
+  let nullable = true;
+
+  while (isGqlNonNull(t) || isGqlList(t)) {
+    if (isGqlNonNull(t)) {
+      nullable = false;
+    } else {
+      lists.push({ nullable });
+      nullable = true;
+    }
+    t = t.ofType;
+  }
+
+  return { lists, itemNullable: nullable };
+}
+
+/** Wraps the code of a named type in the lists and the nullability of the whole type. */
+function wrapTypeLevels(code: string, { lists, itemNullable }: TypeLevels): string {
+  const item = itemNullable ? `${code}.nullish()` : code;
+  return lists.reduceRight(
+    (inner, list) => `${inner}.array()${list.nullable ? '.nullish()' : ''}`,
+    item,
+  );
+}
+
 function resolveInputFieldCode(
   fieldName: string,
   fieldType: GraphQLInputType,
@@ -77,9 +115,7 @@ function resolveInputFieldCode(
   schema: GraphQLSchema,
 ): string {
   const asOut = fieldType as unknown as GraphQLOutputType;
-  const nullable = !isGqlNonNull(asOut);
-  const unwrapped = isGqlNonNull(asOut) ? asOut.ofType : asOut;
-  const isList = isGqlList(unwrapped);
+  const levels = readTypeLevels(asOut);
   const namedType = getGqlNamedType(asOut);
 
   let code: string;
@@ -88,8 +124,10 @@ function resolveInputFieldCode(
     code = buildInputTypeCode(namedType, scalarCodeMap, schema);
   } else if (namedType.name in scalarCodeMap) {
     code = scalarCodeMap[namedType.name];
+    // Unlike a variable's, an input field's items are only checked when the list is required.
     if (
-      !nullable &&
+      isGqlNonNull(asOut) &&
+      !levels.itemNullable &&
       fieldName !== 'id' &&
       (namedType.name === 'String' || namedType.name === 'ID')
     ) {
@@ -102,10 +140,7 @@ function resolveInputFieldCode(
     code = 'z.any()';
   }
 
-  if (nullable) code = `${code}.nullish()`;
-  if (isList) code = `${code}.array()`;
-
-  return code;
+  return wrapTypeLevels(code, levels);
 }
 
 function buildInputTypeCode(
@@ -122,7 +157,7 @@ function buildInputTypeCode(
 }
 
 function buildVariableCode(
-  info: VariableInfo,
+  info: ResolvedTypeInfo,
   scalarCodeMap: Record<string, string>,
   schema?: GraphQLSchema,
 ): string {
@@ -132,7 +167,7 @@ function buildVariableCode(
     code = scalarCodeMap[info.typeName];
 
     if (
-      !info.nullable &&
+      !info.itemNullable &&
       info.name !== 'id' &&
       (info.typeName === 'String' || info.typeName === 'ID')
     ) {
@@ -155,10 +190,7 @@ function buildVariableCode(
     code = 'z.any()';
   }
 
-  if (info.nullable) code = `${code}.nullish()`;
-  if (info.array) code = `${code}.array()`;
-
-  return code;
+  return wrapTypeLevels(code, info);
 }
 
 function buildVariablesSchema(
@@ -176,8 +208,8 @@ function buildVariablesSchema(
       array: false,
       typeName: '',
     };
-    resolveTypeInfo(varDef.type, info);
-    return `  ${info.name}: ${buildVariableCode(info, scalarCodeMap, schema)}`;
+    const resolved = resolveTypeInfo(varDef.type, info);
+    return `  ${info.name}: ${buildVariableCode(resolved, scalarCodeMap, schema)}`;
   });
 
   return `z.object({\n${fields.join(',\n')},\n})`;
@@ -193,9 +225,6 @@ function buildFieldCode(
   if (!fieldDef) return null;
 
   const rawType = fieldDef.type as GraphQLOutputType;
-  const nullable = !isGqlNonNull(rawType);
-  const unwrapped = isGqlNonNull(rawType) ? rawType.ofType : rawType;
-  const isList = isGqlList(unwrapped);
   const namedType: GraphQLNamedType = getGqlNamedType(rawType);
 
   let code: string;
@@ -218,10 +247,7 @@ function buildFieldCode(
     code = 'z.any()';
   }
 
-  if (nullable) code = `${code}.nullish()`;
-  if (isList) code = `${code}.array()`;
-
-  return `  ${fieldName}: ${code}`;
+  return `  ${fieldName}: ${wrapTypeLevels(code, readTypeLevels(rawType))}`;
 }
 
 function buildSelectionSetCode(

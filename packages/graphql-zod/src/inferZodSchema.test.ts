@@ -173,6 +173,56 @@ describe('inferZodSchema — lists', () => {
     expect(schema.parse({ tags: [] })).toBeDefined();
     expect(schema.parse({ tags: ['a'] })).toBeDefined();
   });
+
+  it('[String!] is optional, and its items are not', () => {
+    const schema = inferZodSchema(doc('query Q($tags: [String!]) { x }'));
+    expect(schema.parse({ tags: null })).toEqual({ tags: null });
+    expect(schema.parse({})).toEqual({});
+    expect(schema.parse({ tags: ['a'] })).toEqual({ tags: ['a'] });
+    expect(() => schema.parse({ tags: [null] })).toThrow();
+  });
+
+  it('[String] is optional, and so are its items', () => {
+    const schema = inferZodSchema(doc('query Q($tags: [String]) { x }'));
+    expect(schema.parse({ tags: null })).toEqual({ tags: null });
+    expect(schema.parse({})).toEqual({});
+    expect(schema.parse({ tags: ['a', null] })).toEqual({ tags: ['a', null] });
+  });
+
+  it('[String]! accepts null items', () => {
+    const schema = inferZodSchema(doc('query Q($tags: [String]!) { x }'));
+    expect(schema.parse({ tags: ['a', null] })).toEqual({ tags: ['a', null] });
+    expect(() => schema.parse({})).toThrow();
+  });
+
+  it('[[Int!]!]! is a list of lists', () => {
+    const schema = inferZodSchema(doc('query Q($grid: [[Int!]!]!) { x }'));
+    expect(schema.parse({ grid: [[1, '2'], []] })).toEqual({ grid: [[1, 2], []] });
+    expect(() => schema.parse({ grid: [1, 2] })).toThrow();
+    expect(() => schema.parse({ grid: [null] })).toThrow();
+    expect(() => schema.parse({ grid: null })).toThrow();
+  });
+
+  it('[[Int]] accepts null at every level', () => {
+    const schema = inferZodSchema(doc('query Q($grid: [[Int]]) { x }'));
+    expect(schema.parse({ grid: [[1, null], null] })).toEqual({ grid: [[1, null], null] });
+    expect(schema.parse({ grid: null })).toEqual({ grid: null });
+  });
+
+  it('non-null String items enforce min(1), in a nullable list too', () => {
+    for (const type of ['[String!]!', '[String!]', '[[ID!]]']) {
+      const schema = inferZodSchema(doc(`query Q($tags: ${type}) { x }`));
+      const value = type.startsWith('[[') ? [['']] : [''];
+      expect(schema.safeParse({ tags: value }).error?.issues[0].message).toBe('Tags is required');
+    }
+  });
+
+  it('nullable String items do not enforce min(1)', () => {
+    for (const type of ['[String]!', '[String]']) {
+      const schema = inferZodSchema(doc(`query Q($tags: ${type}) { x }`));
+      expect(schema.parse({ tags: [''] })).toEqual({ tags: [''] });
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

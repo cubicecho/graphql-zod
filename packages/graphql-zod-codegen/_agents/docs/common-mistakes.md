@@ -5,7 +5,6 @@ Mistakes that are easy to make with the plugin and the schemas it writes, many o
 - [Installing the runtime as a dev dependency](#installing-the-runtime-as-a-dev-dependency)
 - [Validating results that use aliases, fragments or `@include`](#validating-results-that-use-aliases-fragments-or-include)
 - [Expecting enums to be checked](#expecting-enums-to-be-checked)
-- [Leaving out a nullable list](#leaving-out-a-nullable-list)
 - [Passing ISO strings for DateTime](#passing-iso-strings-for-datetime)
 - [Passing Zod types in `scalars`](#passing-zod-types-in-scalars)
 - [Using a self-referencing input](#using-a-self-referencing-input)
@@ -23,21 +22,6 @@ The result schema uses field names, not aliases, and skips fragments. Fragment f
 ## Expecting enums to be checked
 
 An enum variable or input field is `z.any()` with a warning, and an enum result field is `z.string()`. Give the enum a `scalars` entry, `Role: "z.enum(['ADMIN', 'USER'])"`. That covers variables and input fields, not results.
-
-## Leaving out a nullable list
-
-`[String]` and `[String!]` become required arrays, so a missing or `null` list is rejected although GraphQL accepts it, in variables and in results. Extend the generated schema:
-
-```ts
-import { z } from 'zod';
-
-// Import this one from the generated file.
-const PostsQueryVariablesSchema = z.object({ tags: z.string().array() });
-
-export const postsVariables = PostsQueryVariablesSchema.extend({
-  tags: z.string().array().nullish(),
-});
-```
 
 ## Passing ISO strings for DateTime
 
