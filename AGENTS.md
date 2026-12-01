@@ -20,7 +20,7 @@ npm run llms             # write each package's llms.txt from its pages and expo
 npm run docs:check       # page sizes, links, README pointers, what ships; run llms first
 ```
 
-Each package's `prepack` runs `build` and `llms`, so a packed `llms.txt` always matches. The runtime builds before the plugin (alphabetical workspace order), so `npm pack --workspaces` works from a clean clone; packing the plugin alone needs the runtime's `dist/` first.
+Each package's `prepack` runs `build` and `llms`, so a packed `llms.txt` always matches. The plugin's `build` compiles the runtime first, whose types it reads, so either package packs from a clean clone.
 
 ## Specifications
 
