@@ -1,5 +1,6 @@
 node_modules/
 dist/
-test/fixtures/__generated__/
-/llms.txt
-/_agents/docs/exports/
+coverage/
+**/test/fixtures/__generated__/
+packages/*/llms.txt
+packages/*/_agents/docs/exports/

@@ -1,22 +1,17 @@
 # AGENTS.md
 
-`@vantreeseba/graphql-zod` — auto Zod validation schema builder from GraphQL typed documents.
+## Project
 
-## Commands
+An npm-workspaces monorepo for the `@vantreeseba/graphql-zod` toolkit — building
+[Zod](https://zod.dev) validation schemas from GraphQL typed documents:
 
-```bash
-npm install
-mkdir -p test/fixtures/__generated__  # once per clone; the integration test writes there
-npm test             # run vitest
-npm run build        # compile to dist/ (tsc, so it also typechecks src)
-npm run check        # biome lint + format check
-npm run lint         # biome lint alone; what CI runs
-npm run format       # biome, writing its formatting
-npm run llms         # write llms.txt from _agents/docs/ and the exports; gitignored
-npm run docs:check   # page sizes, links, the README pointer, what ships; run llms first
-```
-
-`prepack` runs `build` and `llms`, so a packed `llms.txt` always matches.
+- **`packages/graphql-zod`** — the runtime: `inferZodSchema` builds a `z.ZodObject`
+  for a `TypedDocumentNode`'s **variables** (no full schema needed at runtime). Also
+  exports the `numericString` helper, the default scalar map, and the shared
+  `resolveTypeInfo` / `VariableInfo` building blocks the codegen plugin consumes.
+- **`packages/graphql-zod-codegen`** — a [graphql-codegen](https://the-guild.dev/graphql/codegen)
+  plugin that emits `{Name}{Type}VariablesSchema` / `{Name}{Type}ResultSchema` for
+  every named operation. Its generated output imports `numericString` from the runtime.
 
 ## Specifications
 
@@ -25,51 +20,63 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 
 ## Stack
 
-- **Language:** TypeScript 5, strict mode, ESM only; import paths use the `.js` extension
-- **Tests:** Vitest
-- **Formatting/linting:** Biome
-- **Build:** `tsc`, outputs to `dist/`
-- **Peer deps:** `graphql >=16`, `zod >=3`
+- **Language:** TypeScript 5, strict mode, ESM only
+- **Monorepo:** npm workspaces; run scripts at root (delegates to packages via
+  `--workspaces`) or target one with `-w packages/<name>`
+- **Tests:** Vitest (`npm test`)
+- **Formatting/linting:** Biome (`npm run check`) — single root config, whole repo
+- **Build:** `tsc` per package (`npm run build`) — outputs to each package's `dist/`
+- **graphql-zod peer deps:** `graphql >=16`, `zod >=3`
+- **graphql-zod-codegen peer deps:** `@graphql-codegen/plugin-helpers >=7`, `graphql >=16`,
+  `@vantreeseba/graphql-zod` (the runtime its generated code imports from, and where it
+  imports `defaultScalarCodeMap` / `resolveTypeInfo`)
 - **No lodash** — inline any string utilities needed
 
-## Layout
+## Project structure
 
-| Path | Holds |
-| --- | --- |
-| `src/index.ts` | public API entry point |
-| `src/inferZodSchema.ts` | runtime mode |
-| `src/codegen/` | the graphql-codegen plugin |
-| `src/scalars.ts` | default scalar maps: Zod instances, and code strings for codegen |
-| `src/typeResolver.ts` | reading a variable's type node; shared by both modes |
-| `src/helpers.ts` | utility helpers |
-| `test/` | integration test through `@graphql-codegen/core`, and its fixtures |
-| `_agents/docs/` | pages for agents using the package; they ship with it |
-| `.github/workflows/` | CI; nothing publishes |
+```
+packages/
+  graphql-zod/
+    src/
+      index.ts            — public API entry point (re-exports)
+      inferZodSchema.ts   — runtime mode implementation (variables-only)
+      scalars.ts          — default scalar map (Zod instances + code strings)
+      helpers.ts          — exported utility helpers (numericString, toStartCase)
+      typeResolver.ts     — shared VariableInfo + resolveTypeInfo (runtime & codegen)
+    src/*.test.ts         — unit tests live alongside source
+  graphql-zod-codegen/
+    src/index.ts          — the graphql-codegen plugin export
+    src/index.test.ts     — plugin output + config unit tests
+    test/integration/     — end-to-end test through @graphql-codegen/core
+    test/fixtures/        — schema.graphql + operations.graphql (+ generated output)
+vitest.config.ts (per package) — dedupes/inlines graphql so it loads as a single instance;
+  the codegen package also aliases @vantreeseba/graphql-zod to the runtime's source so
+  tests run without a build step
+```
 
 ## Key conventions
 
-- All exports go through `src/index.ts`
+- Each package's exports go through its `src/index.ts`
+- The runtime exposes `defaultScalarCodeMap`, `resolveTypeInfo`, and `VariableInfo` from
+  its index so the codegen plugin can reuse them instead of duplicating logic — keep the
+  scalar maps (`defaultScalarMap` / `defaultScalarCodeMap`) in sync in `scalars.ts`
 - Unknown GraphQL types fall back to `z.any()` and emit `console.warn`
 - Nullable fields get `.nullish()`; list fields get `.array()`
 - Non-null string/ID fields with a name other than `id` get `.min(1)`
 - User scalar overrides merge over the default map (user wins)
-- User field overrides replace generated types wholesale
-- Tests live alongside source as `*.test.ts` files
+- User field overrides (runtime) replace generated types wholesale
+- Tests live alongside source as `*.test.ts`; integration tests go under `test/integration/`
 
-## Always
+## Running locally
 
-- Run `npm run check`, `npm test` and `npm run build` before a commit.
-- Keep the two scalar maps in `src/scalars.ts` in step.
-- Update `_agents/docs/` with an API or behaviour change, then run `npm run llms` and `npm run docs:check`.
-- Keep reference material out of the README, and its links absolute.
+```bash
+npm install
+npm test        # vitest across all packages
+npm run build   # compile every package to its dist/
+npm run check   # biome lint + format check (whole repo)
 
-## Ask first
+npm run test -w packages/graphql-zod-codegen  # one package
+```
 
-- A new dependency, or a public API change.
-- Release setup, or a license.
-
-## Never
-
-- Hand-edit or commit `llms.txt`, `_agents/docs/exports/`, `dist/` or `test/fixtures/__generated__/`.
-- Write the package's version in prose.
-- Use graphql's `instanceof`-based predicates on schema types in `src/codegen/`: they fail when CJS and ESM copies of `graphql` share a process. Use the helpers at the top of `plugin.ts`.
+The core package builds before the codegen plugin (alphabetical workspace order), so the
+plugin's `tsc` resolves the runtime package's types from its built `dist/`.

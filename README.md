@@ -1,71 +1,37 @@
-<!-- AI agents: read llms.txt and _agents/docs/ for the full, version-matched API. -->
+# graphql-zod
 
-# @vantreeseba/graphql-zod
+A monorepo for the `@vantreeseba/graphql-zod` toolkit — build [Zod](https://zod.dev)
+validation schemas from GraphQL typed documents.
 
-Builds [Zod](https://zod.dev) schemas from GraphQL operations, so the rules an operation already states (which variables are required, which are numbers, which may be null) don't have to be written again by hand for a form or an endpoint.
+## Packages
 
-It works in two ways:
+| Package | Description |
+|---|---|
+| [`@vantreeseba/graphql-zod`](./packages/graphql-zod) | The runtime: `inferZodSchema` builds a Zod schema for an operation's variables from a `TypedDocumentNode`, plus the `numericString` helper and the default scalar map. See its [README](./packages/graphql-zod/README.md). |
+| [`@vantreeseba/graphql-zod-codegen`](./packages/graphql-zod-codegen) | A [graphql-codegen](https://the-guild.dev/graphql/codegen) plugin that emits `{Name}{Type}VariablesSchema` / `{Name}{Type}ResultSchema` for every named operation. See its [README](./packages/graphql-zod-codegen/README.md). |
 
-- **At run time:** `inferZodSchema(document)` gives a schema for an operation's variables. It needs only the document, not the GraphQL schema.
-- **At build time:** a [graphql-codegen](https://the-guild.dev/graphql/codegen) plugin writes a variables schema and a result schema for every named operation.
+The generated codegen output imports `numericString` from the runtime package, so
+consumers install both: `@vantreeseba/graphql-zod` as a runtime dependency and
+`@vantreeseba/graphql-zod-codegen` as a dev dependency.
 
-## Install
+## Development
 
-The package is not on npm, so pack it from a clone:
+This is an npm-workspaces monorepo.
 
-```sh
-git clone https://github.com/cubicecho/graphql-zod
-(cd graphql-zod && npm ci && npm pack)
+```bash
+npm install
+npm run build        # build every package to its dist/
+npm test             # test every package
+npm run typecheck    # type-check every package
+npm run typecheck:tests
+npm run check        # biome lint + format check (whole repo)
 ```
 
-Then, in your project:
+Run a script in a single package with `-w`:
 
-```sh
-npm install ./path/to/graphql-zod/vantreeseba-graphql-zod-*.tgz graphql zod
+```bash
+npm run test -w packages/graphql-zod-codegen
 ```
 
-It is ESM only. `graphql` (16 or later) and `zod` (3 or later) are peer dependencies.
-
-## Quick start
-
-Save this as `quick-start.mjs` and run `node quick-start.mjs`.
-
-```js
-import { inferZodSchema } from '@vantreeseba/graphql-zod';
-import { parse } from 'graphql';
-
-const document = parse(`
-  mutation UpdateUser($id: ID!, $name: String!, $age: Int) {
-    updateUser(id: $id, name: $name, age: $age) { id }
-  }
-`);
-
-const schema = inferZodSchema(document);
-
-// Numeric strings, such as form values, become numbers.
-console.log(schema.parse({ id: '1', name: 'Ada', age: '36' }));
-// { id: '1', name: 'Ada', age: 36 }
-
-console.log(schema.safeParse({ id: '1', name: '' }).error.issues[0].message);
-// Name is required
-```
-
-In TypeScript the document needs a cast, which [Validate variables at run time](https://github.com/cubicecho/graphql-zod/blob/main/_agents/docs/infer-zod-schema.md#documents) shows.
-
-## Documentation
-
-- [Install and a first schema](https://github.com/cubicecho/graphql-zod/blob/main/_agents/docs/01-install.md)
-- [Validate variables at run time](https://github.com/cubicecho/graphql-zod/blob/main/_agents/docs/infer-zod-schema.md): `scalars` and `overrides`
-- [Type mapping](https://github.com/cubicecho/graphql-zod/blob/main/_agents/docs/type-mapping.md): scalars, required strings, nullability, lists
-- [Generate schemas with graphql-codegen](https://github.com/cubicecho/graphql-zod/blob/main/_agents/docs/codegen.md)
-- [Common mistakes](https://github.com/cubicecho/graphql-zod/blob/main/_agents/docs/common-mistakes.md)
-
-The installed package has these pages too, with an index of every export in its `llms.txt`.
-
-## Roadmap
-
-Planned work is in [TODO.md](https://github.com/cubicecho/graphql-zod/blob/main/TODO.md).
-
-## License
-
-No license has been chosen yet.
+The core builds before the codegen plugin (alphabetical workspace order), so the
+plugin's `tsc` resolves the runtime package's types from its built `dist/`.

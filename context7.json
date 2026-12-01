@@ -1,18 +1,21 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "@vantreeseba/graphql-zod",
-  "description": "Auto Zod validation schema builder from GraphQL typed documents: a runtime inferZodSchema for operation variables plus a graphql-codegen plugin that emits variables and result schemas.",
-  "folders": ["_agents/docs"],
-  "excludeFolders": ["dist", "node_modules", ".git", ".claude"],
-  "excludeFiles": ["README.md", "package-lock.json"],
+  "description": "Monorepo that builds Zod schemas from GraphQL typed documents: runtime @vantreeseba/graphql-zod (inferZodSchema) plus graphql-codegen plugin @vantreeseba/graphql-zod-codegen.",
+  "folders": ["packages"],
+  "excludeFolders": ["dist", "node_modules", ".git", ".claude", "coverage", "__generated__"],
+  "excludeFiles": ["package-lock.json"],
   "rules": [
-    "inferZodSchema reads only the first definition in a document, so put the operation before its fragments.",
-    "In TypeScript, cast the document to graphql's TypedQueryDocumentNode before passing it to inferZodSchema.",
-    "A blank string passes Int, Float and Decimal as 0; turn blank fields into undefined before parsing.",
-    "At run time, input object and enum variables are z.any(); give their type a scalars entry. The codegen plugin resolves input objects, not enums.",
-    "Nullable lists become required arrays; override the variable to make one optional.",
-    "Load the codegen plugin through a local file that re-exports it; the package name does not resolve in plugins.",
-    "Do not use aliases or fragments in operations whose results you validate with generated result schemas."
+    "npm-workspaces monorepo: packages/graphql-zod is the runtime; packages/graphql-zod-codegen is the graphql-codegen plugin.",
+    "ESM only (\"type\": \"module\") and TypeScript 5 strict mode; import paths use the .js extension.",
+    "graphql (>=16) and zod (>=3) are peer dependencies, not bundled.",
+    "Runtime public API (from packages/graphql-zod/src/index.ts): inferZodSchema, numericString, and the shared codegen building blocks defaultScalarCodeMap / resolveTypeInfo / VariableInfo.",
+    "Codegen public API (from packages/graphql-zod-codegen/src/index.ts): the graphql-codegen plugin; its generated output imports numericString from @vantreeseba/graphql-zod.",
+    "Nullable GraphQL fields map to .nullish(); list fields map to .array().",
+    "Non-null String/ID fields get .min(1), except fields named 'id'.",
+    "User scalar overrides merge over the default scalar map (user wins); user field overrides replace generated types wholesale.",
+    "Unknown/unmapped types fall back to z.any() and emit a console.warn instead of throwing.",
+    "Nested input object types and enums are not yet resolved (fall back to z.any() / z.string()); result schemas are codegen-only — see TODO.md."
   ],
   "previousVersions": []
 }
