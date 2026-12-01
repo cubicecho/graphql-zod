@@ -1,6 +1,6 @@
 # Type mapping
 
-What each GraphQL type becomes in Zod, in both modes: scalars, required strings, nullability, lists, and the types that are not resolved.
+What each GraphQL type becomes in Zod: scalars, required strings, nullability, lists, and the types that are not resolved.
 
 ## Scalars
 
@@ -14,7 +14,9 @@ What each GraphQL type becomes in Zod, in both modes: scalars, required strings,
 | `JSONObject` | `z.record(z.string(), z.unknown())` |
 | `Upload` | `z.any()` |
 
-Names match exactly: a scalar called `Date` or `JSON` is an unknown type. Override an entry, or add one, with `scalars`: Zod types in [`inferZodSchema`](infer-zod-schema.md#options), code strings in [the plugin](codegen.md#config).
+Names match exactly: a scalar called `Date` or `JSON` is an unknown type. Override an entry, or add one, with the [`scalars` option](infer-zod-schema.md#options).
+
+The table is exported twice: `defaultScalarMap` holds the Zod types, and `defaultScalarCodeMap` the same as code strings, which is the codegen plugin's starting point.
 
 ## Numbers
 
@@ -32,7 +34,7 @@ A blank string is `0`, not an error.
 
 ## Required strings
 
-A non-null `String` or `ID` variable gets `.min(1)` with the message `<Variable Name> is required`, so `userId` gives `User Id is required`. A variable named exactly `id` doesn't. The rule doesn't trim, so `' '` passes. In codegen it also covers input object fields, and never result fields.
+A non-null `String` or `ID` variable gets `.min(1)` with the message `<Variable Name> is required`, so `userId` gives `User Id is required`. A variable named exactly `id` doesn't. The rule doesn't trim, so `' '` passes.
 
 ## Nullability
 
@@ -40,25 +42,22 @@ A nullable type gets `.nullish()`: the value, `null` or nothing. A non-null type
 
 ## Lists
 
-A list gets one `.array()` at the end, however deep the list is.
+A list gets one `.array()` at the end, however deep the list is. A `!` at any depth makes the items non-null.
 
-| GraphQL | Variable, in both modes | Input field or result field, in codegen |
-|---|---|---|
-| `[String!]!` | required array of strings | required array of strings |
-| `[String]!` | required array of strings; `null` items rejected | the same |
-| `[String!]` | required array of strings | required array; `null` items accepted |
-| `[String]` | required array; `null` items accepted | the same |
-| `[[Int!]!]!` | flat array of numbers | the same |
+| GraphQL | Zod |
+|---|---|
+| `[String!]!` | required array of strings |
+| `[String]!` | required array of strings; `null` items rejected |
+| `[String!]` | required array of strings |
+| `[String]` | required array; `null` items accepted |
+| `[[Int!]!]!` | flat array of numbers |
 
-A non-null `String` or `ID` list applies `.min(1)` to its items, except in result fields. No list is ever optional. See [common mistakes](common-mistakes.md#leaving-out-a-nullable-list).
+A `String` or `ID` list with a `!` applies `.min(1)` to its items. No list is ever optional. See [common mistakes](common-mistakes.md#leaving-out-a-nullable-list).
+
+The plugin follows the same rules for an operation's own variables. Input object fields and results differ: see its [generated output](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/_agents/docs/generated-output.md#lists).
 
 ## Types that are not resolved
 
-| Type | Runtime variable | Codegen variable or input field | Codegen result field |
-|---|---|---|---|
-| Input object | `z.any()`, warns | nested `z.object` | |
-| Enum | `z.any()`, warns | `z.any()`, warns | `z.string()` |
-| Unmapped scalar | `z.any()`, warns | `z.any()`, warns | `z.any()`, warns |
-| Union, interface | | | `z.any()`, warns |
+An input object, an enum, or a scalar that is not in the map is `z.any()`, with a `console.warn` line starting `[graphql-zod]`. Nothing throws. Nullability and lists still apply around `z.any()`.
 
-Warnings are `console.warn` lines starting `[graphql-zod]`. Nothing throws. Nullability and lists still apply around `z.any()`.
+`resolveTypeInfo` and its `VariableInfo` type are exported for the plugin. It fills in the object it is given and returns it; `info` must start as `{ name, nullable: true, array: false, typeName: '' }`.

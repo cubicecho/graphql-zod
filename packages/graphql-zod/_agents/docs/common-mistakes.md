@@ -6,13 +6,9 @@ Mistakes that are easy to make with this package, most of them silent, each with
 - [Treating a blank number field as missing](#treating-a-blank-number-field-as-missing)
 - [Expecting `$id` to reject an empty string](#expecting-id-to-reject-an-empty-string)
 - [Expecting enums to be checked](#expecting-enums-to-be-checked)
-- [Expecting the runtime mode to check input objects](#expecting-the-runtime-mode-to-check-input-objects)
+- [Expecting input objects to be checked](#expecting-input-objects-to-be-checked)
 - [Leaving out a nullable list](#leaving-out-a-nullable-list)
 - [Passing ISO strings for DateTime](#passing-iso-strings-for-datetime)
-- [Putting the package name in codegen plugins](#putting-the-package-name-in-codegen-plugins)
-- [Validating results that use aliases or fragments](#validating-results-that-use-aliases-or-fragments)
-- [Using a self-referencing input in codegen](#using-a-self-referencing-input-in-codegen)
-- [Leaving an operation anonymous in codegen](#leaving-an-operation-anonymous-in-codegen)
 
 ## Passing a document whose first definition is not the operation
 
@@ -36,7 +32,7 @@ const age = (raw: string) => (raw.trim() === '' ? undefined : raw);
 
 ## Expecting `$id` to reject an empty string
 
-Required strings get `.min(1)`, except one named exactly `id`. At run time, override it:
+Required strings get `.min(1)`, except one named exactly `id`. Override it:
 
 ```ts
 import type { TypedQueryDocumentNode } from 'graphql';
@@ -54,11 +50,25 @@ const schema = inferZodSchema(document, { overrides: { id: z.string().min(1) } }
 
 ## Expecting enums to be checked
 
-An enum variable is `z.any()` in both modes, and an enum result field is `z.string()`. Give the enum a `scalars` entry, a Zod type at run time or a code string in codegen. That covers variables and input fields, not results.
+An enum variable is `z.any()` with a warning, because the document doesn't list the values. Give the enum a `scalars` entry:
 
-## Expecting the runtime mode to check input objects
+```ts
+import type { TypedQueryDocumentNode } from 'graphql';
+import { parse } from 'graphql';
+import { z } from 'zod';
+import { inferZodSchema } from '@vantreeseba/graphql-zod';
 
-A variable such as `$input: CreateUserInput!` is `z.any()` with a warning, because the document alone doesn't say what the input holds. Use [the plugin](codegen.md), which does resolve inputs, or give the type a schema:
+const document = parse('query Users($role: Role!) { users(role: $role) { id } }') as TypedQueryDocumentNode<
+  unknown,
+  { role: 'ADMIN' | 'USER' }
+>;
+
+const schema = inferZodSchema(document, { scalars: { Role: z.enum(['ADMIN', 'USER']) } });
+```
+
+## Expecting input objects to be checked
+
+A variable such as `$input: CreateUserInput!` is `z.any()` with a warning, because the document alone doesn't say what the input holds. Use [the codegen plugin](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/_agents/docs/01-install.md), which does resolve inputs, or give the type a schema:
 
 ```ts
 import type { TypedQueryDocumentNode } from 'graphql';
@@ -77,7 +87,7 @@ const schema = inferZodSchema(document, {
 
 ## Leaving out a nullable list
 
-`[String]` and `[String!]` become required arrays, so a missing or `null` list is rejected although GraphQL accepts it. This also rejects a `null` list in a codegen result. At run time, override the variable; in codegen, extend the generated schema.
+`[String]` and `[String!]` become required arrays, so a missing or `null` list is rejected although GraphQL accepts it. Override the variable:
 
 ```ts
 import type { TypedQueryDocumentNode } from 'graphql';
@@ -94,20 +104,18 @@ const schema = inferZodSchema(document, { overrides: { tags: z.string().array().
 
 ## Passing ISO strings for DateTime
 
-`DateTime` and `DateTimeISO` are `z.date()`, which rejects strings, so JSON variables and responses fail. Map the scalar to the form you have: `z.string().datetime()` for strings, `z.coerce.date()` to get a `Date`. In codegen, write it as a string.
+`DateTime` and `DateTimeISO` are `z.date()`, which rejects strings, so JSON variables fail. Map the scalar to the form you have: `z.string().datetime()` for strings, `z.coerce.date()` to get a `Date`.
 
-## Putting the package name in codegen plugins
+```ts
+import type { TypedQueryDocumentNode } from 'graphql';
+import { parse } from 'graphql';
+import { z } from 'zod';
+import { inferZodSchema } from '@vantreeseba/graphql-zod';
 
-`plugins: ['@vantreeseba/graphql-zod']` fails with `No "exports" main defined`. Load it through a local file, as in [setup](codegen.md#setup).
+const document = parse('query Since($at: DateTime!) { since(at: $at) }') as TypedQueryDocumentNode<
+  unknown,
+  { at: string }
+>;
 
-## Validating results that use aliases or fragments
-
-The result schema uses field names, not aliases, and skips fragments. Fragment fields are stripped from what `parse` returns. An aliased nullable field is stripped too, and an aliased non-null field makes a correct response fail. Select the fields directly, without an alias, in operations whose results you validate.
-
-## Using a self-referencing input in codegen
-
-An input type that contains itself, directly or through another input, fails with `Maximum call stack size exceeded`. When it is the variable's own type, map it in `scalars` (`UserFilter: 'z.any()'`); nested in another input, map the outer one.
-
-## Leaving an operation anonymous in codegen
-
-`query { users { id } }` gets no schemas and no warning. Name the operation.
+const schema = inferZodSchema(document, { scalars: { DateTime: z.string().datetime() } });
+```
