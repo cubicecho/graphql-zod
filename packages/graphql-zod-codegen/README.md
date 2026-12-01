@@ -8,13 +8,9 @@ The generated file imports a helper from the runtime package, [`@vantreeseba/gra
 
 ## Install
 
-The packages are not on npm, so pack them from a clone beside your project:
-
 ```sh
-git clone https://github.com/cubicecho/graphql-zod ../graphql-zod
-(cd ../graphql-zod && npm ci && npm pack --workspaces)
-npm install ../graphql-zod/vantreeseba-graphql-zod-[0-9]*.tgz graphql zod
-npm install --save-dev ../graphql-zod/vantreeseba-graphql-zod-codegen-*.tgz @graphql-codegen/cli
+npm install @vantreeseba/graphql-zod graphql zod
+npm install --save-dev @vantreeseba/graphql-zod-codegen @graphql-codegen/cli
 ```
 
 ## Quick start

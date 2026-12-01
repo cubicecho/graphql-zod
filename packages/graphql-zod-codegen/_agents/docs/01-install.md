@@ -4,16 +4,12 @@ How to add the plugin and its runtime package to a project, load it in graphql-c
 
 ## Install
 
-The packages are not on npm. Pack both from a clone, then install the tarballs:
-
 ```sh
-git clone https://github.com/cubicecho/graphql-zod ../graphql-zod
-(cd ../graphql-zod && npm ci && npm pack --workspaces)
-npm install ../graphql-zod/vantreeseba-graphql-zod-[0-9]*.tgz graphql zod
-npm install --save-dev ../graphql-zod/vantreeseba-graphql-zod-codegen-*.tgz @graphql-codegen/cli
+npm install @vantreeseba/graphql-zod graphql zod
+npm install --save-dev @vantreeseba/graphql-zod-codegen @graphql-codegen/cli
 ```
 
-Install the runtime, `@vantreeseba/graphql-zod`, first: it is a peer dependency of the plugin, and npm can't fetch it. Keep it in `dependencies`, because the generated file imports `numericString` from it when it runs. The plugin belongs in `devDependencies`. Both are ESM only; on Node 20.19, 22.12 or later, `require` loads them too.
+The runtime, `@vantreeseba/graphql-zod`, is a peer dependency of the plugin. Keep it in `dependencies`, because the generated file imports `numericString` from it when it runs. The plugin belongs in `devDependencies`. Both are ESM only; on Node 20.19, 22.12 or later, `require` loads them too.
 
 ## Load the plugin
 

@@ -2,12 +2,8 @@
 
 How to add the runtime package to a project, when to use the codegen plugin instead, and the smallest working example.
 
-The package is not on npm. Pack it from a clone, then install the tarball with its peers:
-
 ```sh
-git clone https://github.com/cubicecho/graphql-zod ../graphql-zod
-(cd ../graphql-zod && npm ci && npm pack -w packages/graphql-zod)
-npm install ../graphql-zod/vantreeseba-graphql-zod-[0-9]*.tgz graphql zod
+npm install @vantreeseba/graphql-zod graphql zod
 ```
 
 It is ESM only; on Node 20.19, 22.12 or later, `require` loads it too. `graphql` and `zod` are peer dependencies.
