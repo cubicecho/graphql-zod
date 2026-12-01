@@ -8,12 +8,8 @@ Builds a [Zod](https://zod.dev) schema for the variables of a GraphQL operation,
 
 ## Install
 
-The package is not on npm, so pack it from a clone beside your project:
-
 ```sh
-git clone https://github.com/cubicecho/graphql-zod ../graphql-zod
-(cd ../graphql-zod && npm ci && npm pack -w packages/graphql-zod)
-npm install ../graphql-zod/vantreeseba-graphql-zod-[0-9]*.tgz graphql zod
+npm install @vantreeseba/graphql-zod graphql zod
 ```
 
 It is ESM only. `graphql` (16 or later) and `zod` (3 or later) are peer dependencies.
