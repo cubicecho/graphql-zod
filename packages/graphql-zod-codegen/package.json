@@ -2,6 +2,7 @@
   "name": "@vantreeseba/graphql-zod-codegen",
   "version": "0.1.0",
   "description": "GraphQL Code Generator plugin that emits Zod validation schemas from your typed documents.",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",

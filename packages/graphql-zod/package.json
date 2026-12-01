@@ -2,6 +2,7 @@
   "name": "@vantreeseba/graphql-zod",
   "version": "0.1.0",
   "description": "Auto Zod validation schema builder from GraphQL typed documents (runtime).",
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
