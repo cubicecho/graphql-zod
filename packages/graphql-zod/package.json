@@ -5,12 +5,12 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vantreeseba/graphql-zod.git",
+    "url": "git+https://github.com/cubicecho/graphql-zod.git",
     "directory": "packages/graphql-zod"
   },
-  "homepage": "https://github.com/vantreeseba/graphql-zod#readme",
+  "homepage": "https://github.com/cubicecho/graphql-zod#readme",
   "bugs": {
-    "url": "https://github.com/vantreeseba/graphql-zod/issues"
+    "url": "https://github.com/cubicecho/graphql-zod/issues"
   },
   "exports": {
     ".": {
