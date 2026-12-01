@@ -1,17 +1,26 @@
 # AGENTS.md
 
-## Project
+An npm-workspaces monorepo for the `@vantreeseba/graphql-zod` toolkit: Zod validation schemas from GraphQL typed documents, inferred at run time or written by a graphql-codegen plugin.
 
-An npm-workspaces monorepo for the `@vantreeseba/graphql-zod` toolkit — building
-[Zod](https://zod.dev) validation schemas from GraphQL typed documents:
+## Commands
 
-- **`packages/graphql-zod`** — the runtime: `inferZodSchema` builds a `z.ZodObject`
-  for a `TypedDocumentNode`'s **variables** (no full schema needed at runtime). Also
-  exports the `numericString` helper, the default scalar map, and the shared
-  `resolveTypeInfo` / `VariableInfo` building blocks the codegen plugin consumes.
-- **`packages/graphql-zod-codegen`** — a [graphql-codegen](https://the-guild.dev/graphql/codegen)
-  plugin that emits `{Name}{Type}VariablesSchema` / `{Name}{Type}ResultSchema` for
-  every named operation. Its generated output imports `numericString` from the runtime.
+Run from the root. Each fans out across the packages; add `-w packages/<name>` to a package's own script to scope it (`npm run test -w packages/graphql-zod-codegen`).
+
+```bash
+npm ci
+npm run build            # compile each package to its dist/; run it before typecheck
+npm run typecheck        # sources; the codegen package reads the runtime's types from its dist/
+npm run typecheck:tests  # sources and tests
+npm test                 # vitest, all packages; needs no build
+npm run coverage         # vitest with v8 coverage
+npm run check            # biome lint + format check, whole repo
+npm run lint             # biome lint alone
+npm run format           # biome, writing its formatting
+npm run llms             # write each package's llms.txt from its pages and exports; gitignored
+npm run docs:check       # page sizes, links, README pointers, what ships; run llms first
+```
+
+Each package's `prepack` runs `build` and `llms`, so a packed `llms.txt` always matches. The runtime builds before the plugin (alphabetical workspace order), so `npm pack --workspaces` works from a clean clone; packing the plugin alone needs the runtime's `dist/` first.
 
 ## Specifications
 
@@ -20,46 +29,31 @@ Deferred work is tracked in [TODO.md](./TODO.md).
 
 ## Stack
 
-- **Language:** TypeScript 5, strict mode, ESM only
-- **Monorepo:** npm workspaces; run scripts at root (delegates to packages via
-  `--workspaces`) or target one with `-w packages/<name>`
-- **Tests:** Vitest (`npm test`)
-- **Formatting/linting:** Biome (`npm run check`) — single root config, whole repo
-- **Build:** `tsc` per package (`npm run build`) — outputs to each package's `dist/`
+- **Language:** TypeScript 5, strict mode, ESM only; import paths use the `.js` extension
+- **Monorepo:** npm workspaces, shared tooling in the root `package.json`
+- **Tests:** Vitest
+- **Formatting/linting:** Biome, one root config
+- **Build:** `tsc` per package
 - **graphql-zod peer deps:** `graphql >=16`, `zod >=3`
-- **graphql-zod-codegen peer deps:** `@graphql-codegen/plugin-helpers >=7`, `graphql >=16`,
-  `@vantreeseba/graphql-zod` (the runtime its generated code imports from, and where it
-  imports `defaultScalarCodeMap` / `resolveTypeInfo`)
+- **graphql-zod-codegen peer deps:** `@graphql-codegen/plugin-helpers >=7`, `graphql >=16`, and `@vantreeseba/graphql-zod`, which both the plugin and its generated code import
 - **No lodash** — inline any string utilities needed
 
-## Project structure
+## Layout
 
-```
-packages/
-  graphql-zod/
-    src/
-      index.ts            — public API entry point (re-exports)
-      inferZodSchema.ts   — runtime mode implementation (variables-only)
-      scalars.ts          — default scalar map (Zod instances + code strings)
-      helpers.ts          — exported utility helpers (numericString, toStartCase)
-      typeResolver.ts     — shared VariableInfo + resolveTypeInfo (runtime & codegen)
-    src/*.test.ts         — unit tests live alongside source
-  graphql-zod-codegen/
-    src/index.ts          — the graphql-codegen plugin export
-    src/index.test.ts     — plugin output + config unit tests
-    test/integration/     — end-to-end test through @graphql-codegen/core
-    test/fixtures/        — schema.graphql + operations.graphql (+ generated output)
-vitest.config.ts (per package) — dedupes/inlines graphql so it loads as a single instance;
-  the codegen package also aliases @vantreeseba/graphql-zod to the runtime's source so
-  tests run without a build step
-```
+| Path | Holds |
+| --- | --- |
+| `packages/graphql-zod/` | the runtime, and the scalar maps and type reading the plugin shares |
+| `packages/graphql-zod-codegen/` | the graphql-codegen plugin |
+| `packages/*/src/index.ts` | that package's public API; unit tests sit beside their modules |
+| `packages/graphql-zod-codegen/test/` | integration test through `@graphql-codegen/core`, and its fixtures |
+| `packages/*/vitest.config.ts` | dedupes and inlines `graphql` so it loads once; the plugin's aliases the runtime to its source |
+| `packages/*/_agents/docs/` | pages for agents using that package; they ship with it |
+| `.github/workflows/` | CI; nothing publishes |
 
 ## Key conventions
 
 - Each package's exports go through its `src/index.ts`
-- The runtime exposes `defaultScalarCodeMap`, `resolveTypeInfo`, and `VariableInfo` from
-  its index so the codegen plugin can reuse them instead of duplicating logic — keep the
-  scalar maps (`defaultScalarMap` / `defaultScalarCodeMap`) in sync in `scalars.ts`
+- The runtime exports the building blocks the plugin reuses; don't duplicate them in the plugin
 - Unknown GraphQL types fall back to `z.any()` and emit `console.warn`
 - Nullable fields get `.nullish()`; list fields get `.array()`
 - Non-null string/ID fields with a name other than `id` get `.min(1)`
@@ -67,16 +61,20 @@ vitest.config.ts (per package) — dedupes/inlines graphql so it loads as a sing
 - User field overrides (runtime) replace generated types wholesale
 - Tests live alongside source as `*.test.ts`; integration tests go under `test/integration/`
 
-## Running locally
+## Always
 
-```bash
-npm install
-npm test        # vitest across all packages
-npm run build   # compile every package to its dist/
-npm run check   # biome lint + format check (whole repo)
+- Run `npm run check`, `npm run build`, `npm run typecheck:tests` and `npm test` before a commit.
+- Keep the two scalar maps in `packages/graphql-zod/src/scalars.ts` in step.
+- Update the package's `_agents/docs/` with an API or behaviour change, then run `npm run llms` and `npm run docs:check`.
+- Keep reference material out of the READMEs, and their links absolute.
 
-npm run test -w packages/graphql-zod-codegen  # one package
-```
+## Ask first
 
-The core package builds before the codegen plugin (alphabetical workspace order), so the
-plugin's `tsc` resolves the runtime package's types from its built `dist/`.
+- A new dependency, or a public API change.
+- Release setup, or a license change.
+
+## Never
+
+- Hand-edit or commit `llms.txt`, `_agents/docs/exports/`, `dist/` or `test/fixtures/__generated__/`.
+- Write a package's version in prose.
+- Use graphql's `instanceof`-based predicates on schema types in the plugin: they fail when CJS and ESM copies of `graphql` share a process. Use the helpers at the top of its `src/index.ts`.
