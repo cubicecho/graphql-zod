@@ -19,7 +19,6 @@ import {
   type FragmentDefinitionNode,
   type GraphQLEnumType,
   type GraphQLInputObjectType,
-  type GraphQLInputType,
   type GraphQLList,
   type GraphQLNamedType,
   type GraphQLNonNull,
@@ -110,57 +109,168 @@ function wrapTypeLevels(code: string, { lists, itemNullable }: TypeLevels): stri
   );
 }
 
-function resolveInputFieldCode(
-  fieldName: string,
-  fieldType: GraphQLInputType,
-  scalarCodeMap: Record<string, string>,
-  schema: GraphQLSchema,
-): string {
-  const asOut = fieldType as unknown as GraphQLOutputType;
-  const levels = readTypeLevels(asOut);
-  const namedType = getGqlNamedType(asOut);
-
-  let code: string;
-
-  if (isGqlInputObjectType(namedType)) {
-    code = buildInputTypeCode(namedType, scalarCodeMap, schema);
-  } else if (namedType.name in scalarCodeMap) {
-    code = scalarCodeMap[namedType.name];
-    // Unlike a variable's, an input field's items are only checked when the list is required.
-    if (
-      isGqlNonNull(asOut) &&
-      !levels.itemNullable &&
-      fieldName !== 'id' &&
-      (namedType.name === 'String' || namedType.name === 'ID')
-    ) {
-      code = `${code}.min(1, { message: '${toStartCase(fieldName)} is required' })`;
-    }
-  } else {
-    console.warn(
-      `[graphql-zod] Unknown type "${namedType.name}" for field "${fieldName}" — falling back to z.any()`,
-    );
-    code = 'z.any()';
-  }
-
-  return wrapTypeLevels(code, levels);
+/** Wraps a TypeScript type as `wrapTypeLevels` wraps the code of its schema. */
+function wrapTypeLevelsType(type: string, { lists, itemNullable }: TypeLevels): string {
+  const item = itemNullable ? `${type} | null | undefined` : type;
+  return lists.reduceRight(
+    (inner, list) => `Array<${inner}>${list.nullable ? ' | null | undefined' : ''}`,
+    item,
+  );
 }
 
-function buildInputTypeCode(
-  inputType: GraphQLInputObjectType,
-  scalarCodeMap: Record<string, string>,
-  schema: GraphQLSchema,
-): string {
-  const fields = inputType.getFields();
-  const lines = Object.entries(fields).map(([fieldName, field]) => {
-    const code = resolveInputFieldCode(fieldName, field.type, scalarCodeMap, schema);
-    return `  ${fieldName}: ${code}`;
+function getInputFields(inputType: GraphQLInputObjectType) {
+  return Object.entries(inputType.getFields()).map(([name, { type }]) => {
+    const asOut = type as unknown as GraphQLOutputType;
+    return {
+      name,
+      namedType: getGqlNamedType(asOut),
+      levels: readTypeLevels(asOut),
+      nullable: !isGqlNonNull(asOut),
+    };
   });
-  return `z.object({\n${lines.join(',\n')},\n})`;
+}
+
+type InputField = ReturnType<typeof getInputFields>[number];
+
+function buildObjectCode(lines: string[]): string {
+  return lines.length > 0 ? `z.object({\n${lines.join(',\n')},\n})` : 'z.object({})';
+}
+
+/**
+ * Names the declarations of an input type. `ObjectSchema` and `ObjectBaseSchema` are endings no
+ * operation's `VariablesSchema` or `ResultSchema` has, and no two input types share a name, so the
+ * names can't collide.
+ */
+function inputNames({ name }: GraphQLInputObjectType) {
+  return {
+    schemaName: `${name}ObjectSchema`,
+    baseName: `${name}ObjectBaseSchema`,
+    outputName: `${name}ObjectOutput`,
+  };
+}
+
+/** Writes one schema for each input type that is asked for. */
+class InputSchemas {
+  /** The declarations, each after the ones it uses outside of `z.lazy`. */
+  readonly blocks: string[] = [];
+  private readonly declared = new Set<string>();
+  private readonly reachable = new Map<string, Set<string>>();
+
+  private readonly scalarCodeMap: Record<string, string>;
+
+  constructor(scalarCodeMap: Record<string, string>) {
+    this.scalarCodeMap = scalarCodeMap;
+  }
+
+  /** Declares an input type, and those it holds, and returns the name of its schema. */
+  declare(inputType: GraphQLInputObjectType): string {
+    const { schemaName } = inputNames(inputType);
+    if (!this.declared.has(inputType.name)) {
+      this.declared.add(inputType.name);
+      this.blocks.push(this.buildDeclaration(inputType));
+    }
+    return schemaName;
+  }
+
+  private buildDeclaration(inputType: GraphQLInputObjectType): string {
+    const { schemaName, baseName, outputName } = inputNames(inputType);
+    const lines: string[] = [];
+    const cyclicLines: string[] = [];
+    const cyclicTypes: string[] = [];
+
+    for (const field of getInputFields(inputType)) {
+      const { name, namedType, levels, nullable } = field;
+      const code = this.buildFieldCode(field);
+
+      if (!isGqlInputObjectType(namedType)) {
+        lines.push(`  ${name}: ${wrapTypeLevels(code, levels)}`);
+        continue;
+      }
+
+      this.declare(namedType);
+      const isCyclic = this.reachableFrom(namedType).has(inputType.name);
+      if (!isCyclic) {
+        lines.push(`  ${name}: ${wrapTypeLevels(code, levels)}`);
+        continue;
+      }
+
+      const { outputName: fieldOutput } = inputNames(namedType);
+      const lazyCode = `z.lazy((): z.ZodType<${fieldOutput}> => ${code} as any)`;
+      cyclicLines.push(`  ${name}: ${wrapTypeLevels(lazyCode, levels)}`);
+      cyclicTypes.push(
+        `  ${name}${nullable ? '?' : ''}: ${wrapTypeLevelsType(fieldOutput, levels)};`,
+      );
+    }
+
+    const base = buildObjectCode(lines);
+    if (cyclicLines.length === 0) return `const ${schemaName} = ${base};`;
+
+    // TypeScript can't infer the type of a schema from itself (TS7022), so the fields that close a
+    // cycle are declared. The cast is for Zod 3, where `z.ZodType` fixes the input type as well, and
+    // the one way to leave that open makes the output `any` in Zod 4.
+    // In Zod 4 an empty object schema infers to one that can have no keys, so it is no base.
+    const cyclicType = `{\n${cyclicTypes.join('\n')}\n}`;
+    if (lines.length === 0) {
+      return [
+        `type ${outputName} = ${cyclicType};`,
+        `const ${schemaName} = ${buildObjectCode(cyclicLines)};`,
+      ].join('\n');
+    }
+
+    return [
+      `const ${baseName} = ${base};`,
+      `type ${outputName} = z.infer<typeof ${baseName}> & ${cyclicType};`,
+      `const ${schemaName} = ${baseName}.extend({\n${cyclicLines.join(',\n')},\n});`,
+    ].join('\n');
+  }
+
+  /** The names of the input types a value of an input type can hold, at any depth. */
+  private reachableFrom(inputType: GraphQLInputObjectType): Set<string> {
+    const known = this.reachable.get(inputType.name);
+    if (known) return known;
+
+    const names = new Set<string>();
+    const pending = [inputType];
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      for (const { type } of Object.values(next.getFields())) {
+        const namedType = getGqlNamedType(type as unknown as GraphQLOutputType);
+        if (!isGqlInputObjectType(namedType) || names.has(namedType.name)) continue;
+        names.add(namedType.name);
+        pending.push(namedType);
+      }
+    }
+
+    this.reachable.set(inputType.name, names);
+    return names;
+  }
+
+  private buildFieldCode({ name, namedType, levels, nullable }: InputField): string {
+    if (isGqlInputObjectType(namedType)) return inputNames(namedType).schemaName;
+
+    if (namedType.name in this.scalarCodeMap) {
+      const code = this.scalarCodeMap[namedType.name];
+      // Unlike a variable's, an input field's items are only checked when the list is required.
+      const isRequiredString =
+        !nullable &&
+        !levels.itemNullable &&
+        name !== 'id' &&
+        (namedType.name === 'String' || namedType.name === 'ID');
+      return isRequiredString
+        ? `${code}.min(1, { message: '${toStartCase(name)} is required' })`
+        : code;
+    }
+
+    console.warn(
+      `[graphql-zod] Unknown type "${namedType.name}" for field "${name}" — falling back to z.any()`,
+    );
+    return 'z.any()';
+  }
 }
 
 function buildVariableCode(
   info: ResolvedTypeInfo,
   scalarCodeMap: Record<string, string>,
+  inputSchemas: InputSchemas,
   schema?: GraphQLSchema,
 ): string {
   let code: string;
@@ -178,7 +288,7 @@ function buildVariableCode(
   } else if (schema) {
     const gqlType = schema.getType(info.typeName);
     if (gqlType && isGqlInputObjectType(gqlType)) {
-      code = buildInputTypeCode(gqlType, scalarCodeMap, schema);
+      code = inputSchemas.declare(gqlType);
     } else {
       console.warn(
         `[graphql-zod] Unknown type "${info.typeName}" for field "${info.name}" — falling back to z.any()`,
@@ -198,6 +308,7 @@ function buildVariableCode(
 function buildVariablesSchema(
   op: OperationDefinitionNode,
   scalarCodeMap: Record<string, string>,
+  inputSchemas: InputSchemas,
   schema?: GraphQLSchema,
 ): string {
   const defs = op.variableDefinitions ?? [];
@@ -211,7 +322,7 @@ function buildVariablesSchema(
       typeName: '',
     };
     const resolved = resolveTypeInfo(varDef.type, info);
-    return `  ${info.name}: ${buildVariableCode(resolved, scalarCodeMap, schema)}`;
+    return `  ${info.name}: ${buildVariableCode(resolved, scalarCodeMap, inputSchemas, schema)}`;
   });
 
   return `z.object({\n${fields.join(',\n')},\n})`;
@@ -424,6 +535,7 @@ export const plugin: PluginFunction<PluginConfig> = (schema: GraphQLSchema, docu
   };
 
   const context: ResultContext = { schema, scalarCodeMap, fragments: findFragments(documents) };
+  const inputSchemas = new InputSchemas(scalarCodeMap);
   const blocks: string[] = [];
 
   for (const docFile of documents) {
@@ -436,7 +548,7 @@ export const plugin: PluginFunction<PluginConfig> = (schema: GraphQLSchema, docu
       const opType = capitalize(def.operation);
       const prefix = `${opName}${opType}`;
 
-      const variablesSchema = buildVariablesSchema(def, scalarCodeMap, schema);
+      const variablesSchema = buildVariablesSchema(def, scalarCodeMap, inputSchemas, schema);
       blocks.push(`export const ${prefix}VariablesSchema = ${variablesSchema};`);
 
       const resultSchema = buildResultSchema(def, context);
@@ -452,6 +564,6 @@ export const plugin: PluginFunction<PluginConfig> = (schema: GraphQLSchema, docu
       "import { numericString } from '@vantreeseba/graphql-zod';",
       '',
     ],
-    content: blocks.join('\n'),
+    content: [...inputSchemas.blocks.map((block) => `${block}\n`), ...blocks].join('\n'),
   };
 };

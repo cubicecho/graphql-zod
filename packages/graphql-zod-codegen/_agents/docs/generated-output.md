@@ -27,7 +27,27 @@ Anonymous operations are skipped. Both imports are always written, also when not
 
 ## Variables and input objects
 
-Scalars become what the runtime's [type mapping](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod/_agents/docs/type-mapping.md) says, or the [`scalars` entry](01-install.md#the-scalars-option). Input objects become nested `z.object`s.
+Scalars become what the runtime's [type mapping](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod/_agents/docs/type-mapping.md) says, or the [`scalars` entry](01-install.md#the-scalars-option).
+
+Each input object type the operations use gets one `z.object`, `{Type}ObjectSchema`, above the operations. It is not exported: reach it through a variables schema, such as `CreateUserMutationVariablesSchema.shape.input`.
+
+A type that contains itself, directly or through another input, gets the fields that close the cycle as `z.lazy`, and a TypeScript type to go with it. For `input Filter { name: String and: [Filter!] }`:
+
+```ts
+import { z } from 'zod';
+
+const FilterObjectBaseSchema = z.object({
+  name: z.string().nullish(),
+});
+type FilterObjectOutput = z.infer<typeof FilterObjectBaseSchema> & {
+  and?: Array<FilterObjectOutput> | null | undefined;
+};
+const FilterObjectSchema = FilterObjectBaseSchema.extend({
+  and: z.lazy((): z.ZodType<FilterObjectOutput> => FilterObjectSchema as any).array().nullish(),
+});
+```
+
+`z.infer` is exact at any depth. Such a file is TypeScript only, so `generates` must name a `.ts` file.
 
 A non-null `String` or `ID` variable or input field not named exactly `id` gets `.min(1)` with the message `<Field Name> is required`. A nullable type gets `.nullish()`. Default values are not read, so `$first: Int! = 10` is still required.
 

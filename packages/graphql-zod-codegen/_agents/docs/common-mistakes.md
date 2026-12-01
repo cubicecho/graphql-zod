@@ -6,7 +6,6 @@ Mistakes that are easy to make with the plugin and the schemas it writes, many o
 - [Expecting enums to be checked](#expecting-enums-to-be-checked)
 - [Passing ISO strings for DateTime](#passing-iso-strings-for-datetime)
 - [Passing Zod types in `scalars`](#passing-zod-types-in-scalars)
-- [Using a self-referencing input](#using-a-self-referencing-input)
 - [Leaving an operation anonymous](#leaving-an-operation-anonymous)
 - [Trusting blank numbers and empty ids](#trusting-blank-numbers-and-empty-ids)
 
@@ -25,10 +24,6 @@ An enum variable or input field is `z.any()` with a warning, and an enum result 
 ## Passing Zod types in `scalars`
 
 The plugin's `scalars` takes code strings, unlike `inferZodSchema`'s, which takes Zod types. A Zod type is written as `[object Object]`, and the generated file doesn't parse. Write `DateTime: 'z.string()'`, not `DateTime: z.string()`.
-
-## Using a self-referencing input
-
-An input type that contains itself, directly or through another input, fails with `Maximum call stack size exceeded`. When it is the variable's own type, map it in `scalars` (`UserFilter: 'z.any()'`); nested in another input, map the outer one.
 
 ## Leaving an operation anonymous
 

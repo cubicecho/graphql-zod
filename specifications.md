@@ -125,12 +125,14 @@ The plugin receives the `GraphQLSchema` and all parsed `DocumentFile` objects fr
 import { z } from 'zod';
 import { numericString } from '@vantreeseba/graphql-zod';
 
+const CreateUserInputObjectSchema = z.object({ name: z.string().min(1, { message: 'Name is required' }) });
+
 export const GetUserQueryVariablesSchema = z.object({ id: z.string() });
 export const GetUserQueryResultSchema = z.object({
   user: z.object({ id: z.string(), name: z.string() }).nullish(),
 });
 
-export const CreateUserMutationVariablesSchema = z.object({ input: z.any() }); // TODO: nested input
+export const CreateUserMutationVariablesSchema = z.object({ input: CreateUserInputObjectSchema });
 export const CreateUserMutationResultSchema = z.object({
   createUser: z.object({ id: z.string(), name: z.string() }),
 });
@@ -138,13 +140,16 @@ export const CreateUserMutationResultSchema = z.object({
 
 **Naming convention:** `{OperationName}{OperationType}VariablesSchema` and `{OperationName}{OperationType}ResultSchema`.
 
+Each input object type is written once, as `{TypeName}ObjectSchema`, and not exported. Input types that contain themselves use `z.lazy`.
+
+Result schemas are keyed by response key and expand fragments. Fields that `@include`, `@skip` or `@defer` can leave out are optional.
+
 Anonymous operations are skipped with no output.
 
 ---
 
 ## Non-goals (for now — see TODO.md)
 
-- Recursive nested input type resolution.
 - Enum-aware `z.enum([...])` generation.
 - Result / response type schema generation in runtime mode.
 - Watch mode for codegen.

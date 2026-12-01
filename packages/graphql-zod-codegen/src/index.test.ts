@@ -789,7 +789,8 @@ describe('plugin — input type variables', () => {
     const output = runPlugin(
       'mutation CreateUser($input: CreateUserInput!) { createUser(input: $input) { id } }',
     );
-    expect(output).toContain('input: z.object(');
+    expect(output).toContain('const CreateUserInputObjectSchema = z.object(');
+    expect(output).toContain('input: CreateUserInputObjectSchema,');
     expect(output).toContain('name:');
     expect(output).toContain('email:');
     expect(output).toContain('age:');
@@ -815,27 +816,22 @@ describe('plugin — input type variables', () => {
     const output = runPlugin(
       'mutation CreateUser($input: CreateUserInput!) { createUser(input: $input) { id } }',
     );
-    expect(output).toContain('input: z.object(');
-    // input is CreateUserInput! — its z.object closes with }),  not }).nullish(),
-    // so the variables schema ends with  }),\n})  (input close then outer close)
-    expect(output).toContain('}),\n})');
+    expect(output).toContain('const CreateUserInputObjectSchema = z.object(');
+    expect(output).toContain('input: CreateUserInputObjectSchema,');
   });
 
   it('nullable input type variable wraps the z.object() with .nullish()', () => {
     const output = runPlugin(
       'mutation UpdateProfile($id: ID!, $profile: UpdateProfileInput) { updateUserProfile(id: $id, profile: $profile) { id } }',
     );
-    expect(output).toContain('profile: z.object(');
-    // The profile object should be followed by .nullish() since UpdateProfileInput is nullable
-    expect(output).toMatch(/profile: z\.object\([\s\S]*?\)\.nullish\(\)/);
+    expect(output).toContain('profile: UpdateProfileInputObjectSchema.nullish()');
   });
 
   it('list of input types generates .array()', () => {
     const output = runPlugin(
       'mutation CreateUsers($inputs: [CreateUserInput!]!) { createUsers(inputs: $inputs) { id } }',
     );
-    expect(output).toContain('inputs: z.object(');
-    expect(output).toContain('.array()');
+    expect(output).toContain('inputs: CreateUserInputObjectSchema.array(),');
   });
 
   it('resolves a nested input type inside a user input type', () => {
@@ -843,7 +839,8 @@ describe('plugin — input type variables', () => {
       'mutation CreateUser($input: CreateUserInput!) { createUser(input: $input) { id } }',
     );
     // CreateUserInput has address: AddressInput (nullable)
-    expect(output).toContain('address: z.object(');
+    expect(output).toContain('const AddressInputObjectSchema = z.object(');
+    expect(output).toContain('address: AddressInputObjectSchema');
     expect(output).toContain('street: z.string()');
     expect(output).toContain('city: z.string()');
     expect(output).toContain('country: z.string()');
@@ -854,7 +851,7 @@ describe('plugin — input type variables', () => {
       'mutation UpdateProfile($id: ID!, $profile: UpdateProfileInput) { updateUserProfile(id: $id, profile: $profile) { id } }',
     );
     // UpdateProfileInput has an AddressInput field
-    expect(output).toContain('address: z.object(');
+    expect(output).toContain('address: AddressInputObjectSchema');
     expect(output).toContain('street:');
     expect(output).toContain('city:');
     expect(output).toContain('country:');
@@ -864,8 +861,7 @@ describe('plugin — input type variables', () => {
     const output = runPlugin(
       'mutation UpdateProfile($id: ID!, $profile: UpdateProfileInput) { updateUserProfile(id: $id, profile: $profile) { id } }',
     );
-    // address: AddressInput (nullable) → z.object({...}).nullish()
-    expect(output).toMatch(/address: z\.object\([\s\S]*?\)\.nullish\(\)/);
+    expect(output).toContain('address: AddressInputObjectSchema.nullish()');
   });
 
   it('field named "id" inside an input type skips min(1)', () => {
