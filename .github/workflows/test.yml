@@ -1,0 +1,68 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint and format check
+        run: npm run check
+
+      # Before the type check: the codegen package reads the runtime's types from its dist/.
+      - name: Build
+        run: npm run build
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Type check tests
+        run: npm run typecheck:tests
+
+      - name: Test
+        run: npm test
+
+      # llms.txt is generated at pack time and not committed. Writing it here fails on a
+      # bad page or export, and gives the check an index whose links it follows.
+      - name: Generate llms.txt
+        run: |
+          for pkg in packages/*/; do
+            (cd "$pkg" && npx agent-docs llms)
+          done
+
+      # The last check is the repo-level rules.
+      - name: Agent docs
+        run: |
+          for pkg in packages/*/; do
+            (cd "$pkg" && npx agent-docs check)
+          done
+          npx agent-docs check
+
+      - name: Package contents
+        run: |
+          for pkg in packages/*/; do
+            npm pack --dry-run --ignore-scripts -w "$pkg" 2>&1 | tee pack.log
+            grep -q ' dist/index.js$' pack.log
+            grep -q ' llms.txt$' pack.log
+            grep -q ' LICENSE$' pack.log
+            grep -q '_agents/docs/01-install.md' pack.log
+            grep -q '_agents/docs/common-mistakes.md' pack.log
+          done

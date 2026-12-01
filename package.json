@@ -2,10 +2,11 @@
   "name": "@vantreeseba/graphql-zod-monorepo",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vantreeseba/graphql-zod.git"
+    "url": "git+https://github.com/cubicecho/graphql-zod.git"
   },
   "workspaces": ["packages/*"],
   "scripts": {
@@ -14,12 +15,15 @@
     "typecheck:tests": "npm run typecheck:tests --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "coverage": "npm run coverage --workspaces --if-present",
+    "llms": "npm run llms --workspaces --if-present",
+    "docs:check": "npm run docs:check --workspaces --if-present && agent-docs check",
     "format": "biome format --write .",
     "lint": "biome lint .",
     "check": "biome check ."
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
+    "@cubicecho/agent-docs": "^0.2.2",
     "@types/node": "^25.6.0",
     "@vitest/coverage-v8": "^3.2.6",
     "typescript": "^5.8.3",

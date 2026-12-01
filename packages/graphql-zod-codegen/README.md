@@ -1,77 +1,84 @@
+<!-- AI agents: read llms.txt and _agents/docs/ for the full, version-matched API. -->
+
 # @vantreeseba/graphql-zod-codegen
 
-A [graphql-codegen](https://the-guild.dev/graphql/codegen) plugin that emits Zod
-validation schemas for every named operation in your typed documents. It generates a
-`{Name}{Type}VariablesSchema` and a `{Name}{Type}ResultSchema` per operation.
+A [graphql-codegen](https://the-guild.dev/graphql/codegen) plugin that writes [Zod](https://zod.dev) schemas for every named operation: one for its variables, with nested input objects resolved, and one for its result.
 
-The generated file imports `numericString` from the runtime package
-[`@vantreeseba/graphql-zod`](../graphql-zod), so install both:
+The generated file imports a helper from the runtime package, [`@vantreeseba/graphql-zod`](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod/README.md), so a project installs both.
 
-```bash
-npm install --save-dev @vantreeseba/graphql-zod-codegen
-npm install @vantreeseba/graphql-zod   # runtime — the generated code imports from it
-# peer deps
-npm install graphql zod
+## Install
+
+The packages are not on npm, so pack them from a clone beside your project:
+
+```sh
+git clone https://github.com/cubicecho/graphql-zod ../graphql-zod
+(cd ../graphql-zod && npm ci && npm pack --workspaces)
+npm install ../graphql-zod/vantreeseba-graphql-zod-[0-9]*.tgz graphql zod
+npm install --save-dev ../graphql-zod/vantreeseba-graphql-zod-codegen-*.tgz @graphql-codegen/cli
 ```
 
-## Usage
+## Quick start
 
-Add the plugin to your `codegen.ts` / `codegen.yml`.
+Create these files in your project. The CLI can't load the plugin by its package name, so a one-line local file passes it on:
 
-### `codegen.ts`
+```js
+// zod-plugin.mjs
+export { plugin } from '@vantreeseba/graphql-zod-codegen';
+```
+
+```graphql
+# schema.graphql
+type User { id: ID! name: String! age: Int }
+type Query { user(id: ID!): User }
+```
+
+```graphql
+# src/get-user.graphql
+query GetUser($id: ID!) { user(id: $id) { id name age } }
+```
 
 ```ts
+// codegen.ts
 import type { CodegenConfig } from '@graphql-codegen/cli';
 
 const config: CodegenConfig = {
   schema: 'schema.graphql',
   documents: 'src/**/*.graphql',
   generates: {
-    'src/__generated__/zod-schemas.ts': {
-      plugins: ['@vantreeseba/graphql-zod-codegen'],
-      config: {
-        scalars: {
-          DateTime: "z.string().datetime()",
-        },
-      },
-    },
+    'src/__generated__/zod-schemas.ts': { plugins: ['./zod-plugin.mjs'] },
   },
 };
 
 export default config;
 ```
 
-### Generated output
+```js
+// src/quick-start.mjs
+import { GetUserQueryResultSchema } from './__generated__/zod-schemas.ts';
 
-```ts
-// src/__generated__/zod-schemas.ts
-import { z } from 'zod';
-import { numericString } from '@vantreeseba/graphql-zod';
-
-export const GetUserQueryVariablesSchema = z.object({
-  id: z.string(),
-});
-
-export const GetUserQueryResultSchema = z.object({
-  user: z.object({
-    id: z.string(),
-    name: z.string(),
-    age: numericString(z.number().int().safe()).nullish(),
-  }).nullish(),
-});
+console.log(GetUserQueryResultSchema.parse({ user: { id: '1', name: 'Ada', age: '36' } }));
+// { user: { id: '1', name: 'Ada', age: 36 } }
 ```
 
-### Plugin config
+Then generate the schemas and use one. Node 22.18 or later runs the generated TypeScript as it is:
 
-| Option | Type | Description |
-|---|---|---|
-| `scalars` | `Record<string, string>` | Override scalar mappings. Values are Zod expression strings. |
+```sh
+npx graphql-codegen --config codegen.ts
+node src/quick-start.mjs
+```
 
-## Behavior
+## Documentation
 
-- Nullable GraphQL fields → `.nullish()`; list fields → `.array()`.
-- Non-null `String`/`ID` fields → `.min(1)`, except fields named `id`.
-- Anonymous operations are skipped.
-- Unknown/unmapped types fall back to `z.any()` and emit a `console.warn`.
-- Nested input object types and enums are not yet fully resolved (enums fall back to
-  `z.string()`) — see the repo `TODO.md`.
+- [Install and configure](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/_agents/docs/01-install.md): setup and the `scalars` option
+- [Generated output](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/_agents/docs/generated-output.md): names, inputs, results, lists, and what is not resolved
+- [Common mistakes](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/_agents/docs/common-mistakes.md)
+
+The installed package has these pages too, with an index of every export in its `llms.txt`.
+
+## Roadmap
+
+Planned work is in [TODO.md](https://github.com/cubicecho/graphql-zod/blob/main/TODO.md).
+
+## License
+
+[MIT](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/LICENSE)

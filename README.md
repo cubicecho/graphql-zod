@@ -1,37 +1,36 @@
+<!-- AI agents: each package under packages/ has its own _agents/docs/ and ships an llms.txt; AGENTS.md is for work in this repo. -->
+
 # graphql-zod
 
-A monorepo for the `@vantreeseba/graphql-zod` toolkit — build [Zod](https://zod.dev)
-validation schemas from GraphQL typed documents.
+Builds [Zod](https://zod.dev) schemas from GraphQL operations, so the rules an operation already states (which variables are required, which are numbers, which may be null) don't have to be written again by hand.
 
 ## Packages
 
-| Package | Description |
+| Package | What it does |
 |---|---|
-| [`@vantreeseba/graphql-zod`](./packages/graphql-zod) | The runtime: `inferZodSchema` builds a Zod schema for an operation's variables from a `TypedDocumentNode`, plus the `numericString` helper and the default scalar map. See its [README](./packages/graphql-zod/README.md). |
-| [`@vantreeseba/graphql-zod-codegen`](./packages/graphql-zod-codegen) | A [graphql-codegen](https://the-guild.dev/graphql/codegen) plugin that emits `{Name}{Type}VariablesSchema` / `{Name}{Type}ResultSchema` for every named operation. See its [README](./packages/graphql-zod-codegen/README.md). |
+| [`@vantreeseba/graphql-zod`](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod/README.md) | At run time: `inferZodSchema(document)` gives a schema for an operation's variables. It needs only the document, not the GraphQL schema. |
+| [`@vantreeseba/graphql-zod-codegen`](https://github.com/cubicecho/graphql-zod/blob/main/packages/graphql-zod-codegen/README.md) | At build time: a [graphql-codegen](https://the-guild.dev/graphql/codegen) plugin that writes a variables schema and a result schema for every named operation. Its output needs the package above when it runs. |
 
-The generated codegen output imports `numericString` from the runtime package, so
-consumers install both: `@vantreeseba/graphql-zod` as a runtime dependency and
-`@vantreeseba/graphql-zod-codegen` as a dev dependency.
+Each README has the install steps and a quick start.
+
+## Documentation
+
+- [Runtime pages](https://github.com/cubicecho/graphql-zod/tree/main/packages/graphql-zod/_agents/docs), one per task
+- [Codegen pages](https://github.com/cubicecho/graphql-zod/tree/main/packages/graphql-zod-codegen/_agents/docs)
 
 ## Development
 
-This is an npm-workspaces monorepo.
+An npm-workspaces monorepo. Build first: the codegen package type-checks against the runtime's `dist/`.
 
-```bash
-npm install
-npm run build        # build every package to its dist/
-npm test             # test every package
-npm run typecheck    # type-check every package
-npm run typecheck:tests
-npm run check        # biome lint + format check (whole repo)
+```sh
+npm ci
+npm run build
+npm test
+npm run check
 ```
 
-Run a script in a single package with `-w`:
+[AGENTS.md](https://github.com/cubicecho/graphql-zod/blob/main/AGENTS.md) has every command, and [TODO.md](https://github.com/cubicecho/graphql-zod/blob/main/TODO.md) the planned work.
 
-```bash
-npm run test -w packages/graphql-zod-codegen
-```
+## License
 
-The core builds before the codegen plugin (alphabetical workspace order), so the
-plugin's `tsc` resolves the runtime package's types from its built `dist/`.
+[MIT](https://github.com/cubicecho/graphql-zod/blob/main/LICENSE)

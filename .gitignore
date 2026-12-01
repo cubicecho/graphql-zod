@@ -2,3 +2,5 @@ node_modules/
 dist/
 coverage/
 **/test/fixtures/__generated__/
+packages/*/llms.txt
+packages/*/_agents/docs/exports/
