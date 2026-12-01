@@ -56,6 +56,12 @@ jobs:
           done
           npx agent-docs check
 
+      # From a clean tree, without the Build step's output.
+      - name: Pack the plugin alone
+        run: |
+          rm -rf packages/*/dist
+          npm pack --dry-run -w packages/graphql-zod-codegen
+
       - name: Package contents
         run: |
           for pkg in packages/*/; do
