@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { PluginFunction } from '@graphql-codegen/plugin-helpers';
+import type { PluginFunction, Types } from '@graphql-codegen/plugin-helpers';
 import {
   type ResolvedTypeInfo,
   type VariableInfo,
@@ -16,6 +16,7 @@ import {
 } from '@vantreeseba/graphql-zod';
 import {
   type FieldNode,
+  type FragmentDefinitionNode,
   type GraphQLEnumType,
   type GraphQLInputObjectType,
   type GraphQLInputType,
@@ -28,6 +29,7 @@ import {
   type GraphQLUnionType,
   Kind,
   type OperationDefinitionNode,
+  type SelectionNode,
   type SelectionSetNode,
 } from 'graphql';
 
@@ -215,17 +217,104 @@ function buildVariablesSchema(
   return `z.object({\n${fields.join(',\n')},\n})`;
 }
 
-/** One selection of a response key, and whether a directive can leave it out of the response. */
-type FieldSelection = { node: FieldNode; conditional: boolean };
+type ResultContext = {
+  schema: GraphQLSchema;
+  scalarCodeMap: Record<string, string>;
+  /** Every fragment in the documents the plugin was given, by name. */
+  fragments: Map<string, FragmentDefinitionNode>;
+};
 
-/** A selection set that applies to an object, and whether a directive can leave it out. */
-type AppliedSelectionSet = { selectionSet: SelectionSetNode; conditional: boolean };
+type SelectionOrigin = {
+  /** Whether a directive can leave the selection out of the response. */
+  conditional: boolean;
+  /** The fragments the selection is inside of, outermost first. */
+  fragmentPath: string[];
+};
 
-/** Directives that can leave what they are on out of a response. */
-const CONDITIONAL_DIRECTIVES = ['include', 'skip'];
+/** One selection of a response key. */
+type FieldSelection = SelectionOrigin & { node: FieldNode };
 
-function isConditional(node: FieldNode): boolean {
+/** A selection set that applies to an object. */
+type AppliedSelectionSet = SelectionOrigin & { selectionSet: SelectionSetNode };
+
+/** Directives that can leave what they are on out of a response, or out of its first part. */
+const CONDITIONAL_DIRECTIVES = ['include', 'skip', 'defer'];
+
+function isConditional(node: SelectionNode): boolean {
   return (node.directives ?? []).some((d) => CONDITIONAL_DIRECTIVES.includes(d.name.value));
+}
+
+/**
+ * Whether a type condition holds for an object type. Results of an abstract type are `z.any()`, so
+ * the object a fragment is on is always known, and its condition always holds or never does.
+ */
+function typeConditionHolds(
+  condition: string,
+  objectType: GraphQLObjectType,
+  schema: GraphQLSchema,
+): boolean {
+  if (condition === objectType.name) return true;
+  if (objectType.getInterfaces().some(({ name }) => name === condition)) return true;
+
+  const conditionType = schema.getType(condition);
+  return (
+    conditionType !== undefined &&
+    isGqlUnionType(conditionType) &&
+    conditionType.getTypes().some(({ name }) => name === objectType.name)
+  );
+}
+
+/**
+ * Finds the selection set of a fragment spread.
+ *
+ * @returns `null`, after a warning, for a fragment that is unknown or inside itself.
+ */
+function findFragment(
+  name: string,
+  fragmentPath: string[],
+  { fragments }: ResultContext,
+): FragmentDefinitionNode | null {
+  const fragment = fragments.get(name);
+  if (!fragment) {
+    console.warn(`[graphql-zod] Unknown fragment "${name}" — its fields are left out`);
+    return null;
+  }
+  if (fragmentPath.includes(name)) {
+    console.warn(`[graphql-zod] Fragment "${name}" spreads itself — its fields are left out there`);
+    return null;
+  }
+  return fragment;
+}
+
+/** Adds the fields a selection set puts on an object to `fields`, by response key. */
+function collectFields(
+  { selectionSet, conditional: isParentConditional, fragmentPath }: AppliedSelectionSet,
+  objectType: GraphQLObjectType,
+  context: ResultContext,
+  fields: Map<string, FieldSelection[]>,
+): void {
+  for (const node of selectionSet.selections) {
+    const conditional = isParentConditional || isConditional(node);
+
+    if (node.kind === Kind.FIELD) {
+      const responseKey = node.alias?.value ?? node.name.value;
+      const selections = fields.get(responseKey) ?? [];
+      selections.push({ node, conditional, fragmentPath });
+      fields.set(responseKey, selections);
+      continue;
+    }
+
+    const isSpread = node.kind === Kind.FRAGMENT_SPREAD;
+    const fragment = isSpread ? findFragment(node.name.value, fragmentPath, context) : node;
+    if (!fragment) continue;
+
+    const condition = fragment.typeCondition?.name.value ?? objectType.name;
+    if (!typeConditionHolds(condition, objectType, context.schema)) continue;
+
+    const path = isSpread ? [...fragmentPath, node.name.value] : fragmentPath;
+    const applied = { selectionSet: fragment.selectionSet, conditional, fragmentPath: path };
+    collectFields(applied, objectType, context, fields);
+  }
 }
 
 /**
@@ -236,8 +325,9 @@ function buildFieldCode(
   responseKey: string,
   selections: FieldSelection[],
   parentType: GraphQLObjectType,
-  scalarCodeMap: Record<string, string>,
+  context: ResultContext,
 ): string | null {
+  const { scalarCodeMap } = context;
   const fieldDef = parentType.getFields()[selections[0].node.name.value];
   if (!fieldDef) return null;
 
@@ -246,14 +336,15 @@ function buildFieldCode(
 
   // When the object is there because of its only selection, so is everything in that selection.
   const isMerged = selections.length > 1;
-  const subselections = selections.flatMap(({ node: { selectionSet }, conditional }) =>
-    selectionSet ? [{ selectionSet, conditional: isMerged && conditional }] : [],
+  const subselections = selections.flatMap(
+    ({ node: { selectionSet }, conditional, fragmentPath }) =>
+      selectionSet ? [{ selectionSet, conditional: isMerged && conditional, fragmentPath }] : [],
   );
 
   let code: string;
 
   if (isGqlObjectType(namedType) && subselections.length > 0) {
-    const inner = buildSelectionSetCode(subselections, namedType, scalarCodeMap);
+    const inner = buildSelectionSetCode(subselections, namedType, context);
     code = `z.object({\n${inner}\n})`;
   } else if (isGqlEnumType(namedType)) {
     // TODO: generate z.enum([...values]) instead of z.string()
@@ -281,35 +372,26 @@ function buildFieldCode(
 function buildSelectionSetCode(
   selectionSets: AppliedSelectionSet[],
   parentType: GraphQLObjectType,
-  scalarCodeMap: Record<string, string>,
+  context: ResultContext,
 ): string {
   const fields = new Map<string, FieldSelection[]>();
 
-  for (const { selectionSet, conditional } of selectionSets) {
-    for (const node of selectionSet.selections) {
-      if (node.kind !== Kind.FIELD) continue; // TODO: handle fragments
-      const responseKey = node.alias?.value ?? node.name.value;
-      const selections = fields.get(responseKey) ?? [];
-      selections.push({ node, conditional: conditional || isConditional(node) });
-      fields.set(responseKey, selections);
-    }
+  for (const selectionSet of selectionSets) {
+    collectFields(selectionSet, parentType, context, fields);
   }
 
   const lines: string[] = [];
 
   for (const [responseKey, selections] of fields) {
-    const line = buildFieldCode(responseKey, selections, parentType, scalarCodeMap);
+    const line = buildFieldCode(responseKey, selections, parentType, context);
     if (line) lines.push(line);
   }
 
   return lines.join(',\n');
 }
 
-function buildResultSchema(
-  op: OperationDefinitionNode,
-  schema: GraphQLSchema,
-  scalarCodeMap: Record<string, string>,
-): string {
+function buildResultSchema(op: OperationDefinitionNode, context: ResultContext): string {
+  const { schema } = context;
   let rootType: GraphQLObjectType | null | undefined;
 
   if (op.operation === 'query') rootType = schema.getQueryType();
@@ -318,9 +400,21 @@ function buildResultSchema(
 
   if (!rootType || !op.selectionSet) return 'z.object({})';
 
-  const root = { selectionSet: op.selectionSet, conditional: false };
-  const inner = buildSelectionSetCode([root], rootType, scalarCodeMap);
+  const root = { selectionSet: op.selectionSet, conditional: false, fragmentPath: [] };
+  const inner = buildSelectionSetCode([root], rootType, context);
   return `z.object({\n${inner}\n})`;
+}
+
+function findFragments(documents: Types.DocumentFile[]): Map<string, FragmentDefinitionNode> {
+  const fragments = new Map<string, FragmentDefinitionNode>();
+
+  for (const { document } of documents) {
+    for (const def of document?.definitions ?? []) {
+      if (def.kind === Kind.FRAGMENT_DEFINITION) fragments.set(def.name.value, def);
+    }
+  }
+
+  return fragments;
 }
 
 export const plugin: PluginFunction<PluginConfig> = (schema: GraphQLSchema, documents, config) => {
@@ -329,6 +423,7 @@ export const plugin: PluginFunction<PluginConfig> = (schema: GraphQLSchema, docu
     ...config.scalars,
   };
 
+  const context: ResultContext = { schema, scalarCodeMap, fragments: findFragments(documents) };
   const blocks: string[] = [];
 
   for (const docFile of documents) {
@@ -344,7 +439,7 @@ export const plugin: PluginFunction<PluginConfig> = (schema: GraphQLSchema, docu
       const variablesSchema = buildVariablesSchema(def, scalarCodeMap, schema);
       blocks.push(`export const ${prefix}VariablesSchema = ${variablesSchema};`);
 
-      const resultSchema = buildResultSchema(def, schema, scalarCodeMap);
+      const resultSchema = buildResultSchema(def, context);
       blocks.push(`export const ${prefix}ResultSchema = ${resultSchema};`);
 
       blocks.push('');

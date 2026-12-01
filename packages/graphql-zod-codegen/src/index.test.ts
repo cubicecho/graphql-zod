@@ -43,7 +43,11 @@ const TEST_SCHEMA_SDL = `
     userUpdated(id: ID!): User
   }
 
-  type User {
+  interface Node {
+    id: ID!
+  }
+
+  type User implements Node {
     id: ID!
     name: String!
     email: String!
@@ -65,7 +69,7 @@ const TEST_SCHEMA_SDL = `
     posts: [Post!]
   }
 
-  type Post {
+  type Post implements Node {
     id: ID!
     title: String!
     body: String
@@ -473,6 +477,117 @@ describe('plugin — result schemas (the same response key twice)', () => {
     for (const data of [{}, { users: [{ id: '1' }] }, { users: [{ name: 'Ada' }] }]) {
       expect(schema.parse(data)).toEqual(data);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Result schemas — fragments
+// ---------------------------------------------------------------------------
+describe('plugin — result schemas (fragments)', () => {
+  it('expands an inline fragment, with and without a type condition', () => {
+    const schema = resultSchema('users { ... on User { id } ... { name } }');
+    const data = { users: [{ id: '1', name: 'Ada' }] };
+    expect(schema.parse(data)).toEqual(data);
+    expect(() => schema.parse({ users: [{ id: '1' }] })).toThrow();
+    expect(() => schema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+  });
+
+  it('expands nested fragments from other document files', () => {
+    const docs = [
+      makeDoc('query Q { users { ...UserCard } }'),
+      makeDoc('fragment Where on Address { city }'),
+      makeDoc('fragment UserCard on User { id ...UserName address { ...Where } }'),
+      makeDoc('fragment UserName on User { name }'),
+    ];
+    const output = plugin(schema, docs, {}) as { content: string; prepend: string[] };
+    const { QQueryResultSchema } = evaluate([...output.prepend, output.content].join('\n'));
+    const data = { users: [{ id: '1', name: 'Ada', address: { city: 'X' } }] };
+    expect(QQueryResultSchema.parse(data)).toEqual(data);
+    expect(() =>
+      QQueryResultSchema.parse({ users: [{ id: '1', name: 'Ada', address: {} }] }),
+    ).toThrow();
+  });
+
+  it('expands a fragment on the root type', () => {
+    const schema = resultSchema('... on Query { users { id } }');
+    expect(schema.parse({ users: [{ id: '1' }] })).toEqual({ users: [{ id: '1' }] });
+    expect(() => schema.parse({})).toThrow();
+  });
+
+  it('requires the fields of a fragment on an interface or union of the object', () => {
+    const schema = resultSchema(
+      'users { ... on Node { id } ... on SearchResult { ... on User { name } } }',
+    );
+    const data = { users: [{ id: '1', name: 'Ada' }] };
+    expect(schema.parse(data)).toEqual(data);
+    expect(() => schema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+    expect(() => schema.parse({ users: [{ id: '1' }] })).toThrow();
+  });
+
+  it('leaves out a fragment that can not apply to the object', () => {
+    const schema = resultSchema('users { id ... on Node { ... on Post { title } } }');
+    expect(schema.parse({ users: [{ id: '1' }] })).toEqual({ users: [{ id: '1' }] });
+  });
+
+  it.each(['@include(if: $a)', '@skip(if: $a)', '@defer'])(
+    'makes the fields of a fragment with %s optional',
+    (directive) => {
+      for (const selection of [
+        `users { id ... on User ${directive} { name address { city } } }`,
+        `users { id ...F ${directive} }`,
+        'users { id ...G }',
+      ]) {
+        const { QQueryResultSchema } = evaluate(
+          runPlugin(`
+            query Q($a: Boolean!) { ${selection} }
+            fragment F on User { name address { city } }
+            fragment G on User { ...F ${directive} }
+          `),
+        );
+        const full = { users: [{ id: '1', name: 'Ada', address: { city: 'X' } }] };
+        expect(QQueryResultSchema.parse(full)).toEqual(full);
+        expect(QQueryResultSchema.parse({ users: [{ id: '1' }] })).toEqual({
+          users: [{ id: '1' }],
+        });
+        expect(() => QQueryResultSchema.parse({ users: [{ name: 'Ada' }] })).toThrow();
+        expect(() =>
+          QQueryResultSchema.parse({ users: [{ id: '1', name: 'Ada', address: {} }] }),
+        ).toThrow();
+      }
+    },
+  );
+
+  it('merges a fragment with the fields beside it', () => {
+    const { QQueryResultSchema } = evaluate(
+      runPlugin(`
+        query Q($a: Boolean!) { users { address { city } ...F @include(if: $a) name } }
+        fragment F on User { name address { zip street } }
+      `),
+    );
+    const data = { users: [{ name: 'Ada', address: { city: 'X' } }] };
+    expect(QQueryResultSchema.parse(data)).toEqual(data);
+    const full = { users: [{ name: 'Ada', address: { city: 'X', zip: null, street: 'Y' } }] };
+    expect(QQueryResultSchema.parse(full)).toEqual(full);
+    expect(() => QQueryResultSchema.parse({ users: [{ address: { city: 'X' } }] })).toThrow();
+  });
+
+  it('warns about a fragment that no document defines', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const output = runPlugin('query Q { users { id ...Missing } }');
+    expect(output).toContain('id: z.string()');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Unknown fragment "Missing"'));
+    warnSpy.mockRestore();
+  });
+
+  it('warns about a fragment that spreads itself, and does not overflow the stack', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    runPlugin(`
+      query Q { users { ...A } }
+      fragment A on User { id posts { author { ...B } } }
+      fragment B on User { name ...A }
+    `);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Fragment "A" spreads itself'));
+    warnSpy.mockRestore();
   });
 });
 

@@ -3,7 +3,6 @@
 Mistakes that are easy to make with the plugin and the schemas it writes, many of them silent, each with what happens and the fix.
 
 - [Installing the runtime as a dev dependency](#installing-the-runtime-as-a-dev-dependency)
-- [Validating results that use fragments](#validating-results-that-use-fragments)
 - [Expecting enums to be checked](#expecting-enums-to-be-checked)
 - [Passing ISO strings for DateTime](#passing-iso-strings-for-datetime)
 - [Passing Zod types in `scalars`](#passing-zod-types-in-scalars)
@@ -14,10 +13,6 @@ Mistakes that are easy to make with the plugin and the schemas it writes, many o
 ## Installing the runtime as a dev dependency
 
 The generated file starts with `import { numericString } from '@vantreeseba/graphql-zod'`, even when nothing uses it, so an install without dev dependencies can't load it. Put `@vantreeseba/graphql-zod` and `zod` in `dependencies`. Only `@vantreeseba/graphql-zod-codegen` is a dev dependency. The plugin comes from the codegen package; the runtime package doesn't export it.
-
-## Validating results that use fragments
-
-The result schema skips fragments, so their fields are stripped from what `parse` returns. Select the fields directly, in operations whose results you validate.
 
 ## Expecting enums to be checked
 
