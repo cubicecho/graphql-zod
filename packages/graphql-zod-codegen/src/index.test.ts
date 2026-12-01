@@ -1,5 +1,5 @@
 import type { Types } from '@graphql-codegen/plugin-helpers';
-import { buildSchema, parse } from 'graphql';
+import { type FragmentDefinitionNode, buildSchema, parse } from 'graphql';
 import { describe, expect, it, vi } from 'vitest';
 import { evaluate } from '../test/evaluate.js';
 import { plugin } from './index.js';
@@ -569,6 +569,44 @@ describe('plugin — result schemas (fragments)', () => {
     const full = { users: [{ name: 'Ada', address: { city: 'X', zip: null, street: 'Y' } }] };
     expect(QQueryResultSchema.parse(full)).toEqual(full);
     expect(() => QQueryResultSchema.parse({ users: [{ address: { city: 'X' } }] })).toThrow();
+  });
+
+  describe('from externalFragments, as near-operation-file passes other files', () => {
+    function externalFragments(...fragments: string[]) {
+      return fragments.map((sdl, level) => {
+        const node = parse(sdl).definitions[0] as FragmentDefinitionNode;
+        const onType = node.typeCondition.name.value;
+        return { level, isExternal: true, name: node.name.value, onType, node };
+      });
+    }
+
+    it('expands them, nested ones included', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { QQueryResultSchema } = evaluate(
+        runPlugin('query Q { users { id ...UserBits } }', {
+          externalFragments: externalFragments(
+            'fragment UserBits on User { label: name address { ...Where } }',
+            'fragment Where on Address { city }',
+          ),
+        }),
+      );
+      const data = { users: [{ id: '1', label: 'Ada', address: { city: 'X' } }] };
+      expect(QQueryResultSchema.parse(data)).toEqual(data);
+      expect(() => QQueryResultSchema.parse({ users: [{ id: '1' }] })).toThrow();
+      expect(warnSpy).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+    });
+
+    it('prefers the fragment in a document', () => {
+      const { QQueryResultSchema } = evaluate(
+        runPlugin('query Q { users { ...F } } fragment F on User { name }', {
+          externalFragments: externalFragments('fragment F on User { email }'),
+        }),
+      );
+      expect(QQueryResultSchema.parse({ users: [{ name: 'Ada' }] })).toEqual({
+        users: [{ name: 'Ada' }],
+      });
+    });
   });
 
   it('warns about a fragment that no document defines', () => {
